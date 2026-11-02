@@ -173,11 +173,23 @@ release:
     GIT_DEPTH: "0"
     GIT_FETCH_EXTRA_FLAGS: "--tags --prune"
     GIT_CLIFF_VERSION: "2.14.2"
+    # 需要走 l114 上的 Clash 时，取消下面两行注释，并在 Clash 里打开 Allow LAN
+    # HTTPS_PROXY: "http://192.168.254.114:10808"
+    # HTTP_PROXY: "http://192.168.254.114:10808"
+    NO_PROXY: "gitlab.zdxlz.com,mirrors.ustc.edu.cn,localhost,127.0.0.1,192.168.0.0/16"
   script:
     - |
-      curl -sSfL "https://github.com/orhun/git-cliff/releases/download/v${GIT_CLIFF_VERSION}/git-cliff-${GIT_CLIFF_VERSION}-x86_64-unknown-linux-musl.tar.gz" \
-        | tar xz -C /usr/local/bin --strip-components=1
-      git-cliff --version
+      V="${GIT_CLIFF_VERSION}"
+      F="git-cliff-${V}-x86_64-unknown-linux-musl.tar.gz"
+      ok=0
+      for base in "https://github.com" "https://ghfast.top/https://github.com" "https://gh-proxy.com/https://github.com"; do
+        echo "尝试下载: ${base}"
+        if curl -fsSL --connect-timeout 8 --max-time 120 "${base}/orhun/git-cliff/releases/download/v${V}/${F}" -o /tmp/gc.tgz; then
+          tar xzf /tmp/gc.tgz -C /usr/local/bin --strip-components=1 && ok=1 && break
+        fi
+      done
+      [ "$ok" = 1 ] || { echo "git-cliff 下载失败：GitHub 不可达且镜像站也失败" >&2; exit 1; }
+    - git-cliff --version
     - git-cliff --unreleased --tag "$CI_COMMIT_TAG" --strip header -o release-notes.md
     - cat release-notes.md
   release:
