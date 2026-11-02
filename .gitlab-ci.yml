@@ -172,8 +172,12 @@ release:
     # git-cliff 需要完整历史与 tag
     GIT_DEPTH: "0"
     GIT_FETCH_EXTRA_FLAGS: "--tags --prune"
+    GIT_CLIFF_VERSION: "2.14.2"
   script:
-    - git-cliff --version
+    - |
+      curl -sSfL "https://github.com/orhun/git-cliff/releases/download/v${GIT_CLIFF_VERSION}/git-cliff-${GIT_CLIFF_VERSION}-x86_64-unknown-linux-musl.tar.gz" \
+        | tar xz -C /usr/local/bin --strip-components=1
+      git-cliff --version
     - git-cliff --unreleased --tag "$CI_COMMIT_TAG" --strip header -o release-notes.md
     - cat release-notes.md
   release:

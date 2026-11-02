@@ -10,10 +10,6 @@
 # - 20.04/22.04 用 /etc/apt/sources.list，24.04+ 用 deb822 的 ubuntu.sources，两者都处理。
 # - WITH_KMOD_DEPS=1 额外装内核头文件（对应发行版自带版本）+ dwarves/libelf-dev（BTF 需要）。
 
-# git-cliff 从 Docker Hub 的官方镜像里取，避免 job 运行时访问 GitHub
-ARG GIT_CLIFF_IMAGE=orhunp/git-cliff:2.14.2
-FROM ${GIT_CLIFF_IMAGE} AS gitcliff
-
 ARG BASE_IMAGE=ubuntu:24.04
 FROM ${BASE_IMAGE}
 
@@ -21,8 +17,6 @@ ARG UBUNTU_MIRROR=http://mirrors.ustc.edu.cn/ubuntu
 ARG WITH_KMOD_DEPS=0
 
 ENV DEBIAN_FRONTEND=noninteractive
-
-COPY --from=gitcliff /usr/local/bin/git-cliff /usr/local/bin/git-cliff
 
 RUN set -eux; \
     for f in /etc/apt/sources.list /etc/apt/sources.list.d/ubuntu.sources; do \
