@@ -131,7 +131,7 @@ build-tucrypto:
 # 允许失败：它是预警通道，不挡合并。
 build-matrix:
   stage: build
-  image: "tuci-ci-kmod:$DISTRO"
+  image: "$CI_REGISTRY_IMAGE/ci-kmod:$DISTRO"
   allow_failure: true
   interruptible: true
   parallel:
