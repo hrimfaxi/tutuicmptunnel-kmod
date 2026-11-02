@@ -192,20 +192,27 @@ release:
     - git-cliff --version
     - git-cliff --unreleased --tag "$CI_COMMIT_TAG" --strip header -o release-notes.md
     - cat release-notes.md
-  release:
-    tag_name: $CI_COMMIT_TAG
-    name: "Release $CI_COMMIT_TAG"
-    description: "./release-notes.md"
-    assets:
-      links:
-        - name: "tutuicmptunnel.ko"
-          url: "$CI_PROJECT_URL/-/jobs/artifacts/$CI_COMMIT_TAG/raw/kmod/tutuicmptunnel.ko?job=build-kmod"
-        - name: "ktuctl"
-          url: "$CI_PROJECT_URL/-/jobs/artifacts/$CI_COMMIT_TAG/raw/build/ci-usermode/ktuctl/ktuctl?job=build-userspace"
-        - name: "tuctl_client"
-          url: "$CI_PROJECT_URL/-/jobs/artifacts/$CI_COMMIT_TAG/raw/build/ci-usermode/tuserver/tuctl_client?job=build-userspace"
-        - name: "tuctl_server"
-          url: "$CI_PROJECT_URL/-/jobs/artifacts/$CI_COMMIT_TAG/raw/build/ci-usermode/tuserver/tuctl_server?job=build-userspace"
+    - |
+      # 直接用 Releases API，避免依赖镜像里的 release-cli/glab
+      CA=/etc/gitlab-certs/ca.crt
+      [ -f "$CA" ] || CA=/etc/ssl/certs/ca-certificates.crt
+      ART="${CI_PROJECT_URL}/-/jobs/artifacts/${CI_COMMIT_TAG}/raw"
+      curl -sS --fail-with-body --request POST \
+        --header "JOB-TOKEN: ${CI_JOB_TOKEN}" \
+        --cacert "$CA" \
+        --data-urlencode "name=Release ${CI_COMMIT_TAG}" \
+        --data-urlencode "tag_name=${CI_COMMIT_TAG}" \
+        --data-urlencode "description@release-notes.md" \
+        --data-urlencode "assets[links][0][name]=tutuicmptunnel.ko" \
+        --data-urlencode "assets[links][0][url]=${ART}/kmod/tutuicmptunnel.ko?job=build-kmod" \
+        --data-urlencode "assets[links][1][name]=ktuctl" \
+        --data-urlencode "assets[links][1][url]=${ART}/build/ci-usermode/ktuctl/ktuctl?job=build-userspace" \
+        --data-urlencode "assets[links][2][name]=tuctl_client" \
+        --data-urlencode "assets[links][2][url]=${ART}/build/ci-usermode/tuserver/tuctl_client?job=build-userspace" \
+        --data-urlencode "assets[links][3][name]=tuctl_server" \
+        --data-urlencode "assets[links][3][url]=${ART}/build/ci-usermode/tuserver/tuctl_server?job=build-userspace" \
+        "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/releases" > /dev/null
+      echo "已创建 Release ${CI_COMMIT_TAG}"
   artifacts:
     paths:
       - release-notes.md
