@@ -184,7 +184,11 @@ release:
       echo "changelog 范围: ${RANGE}"
       git-cliff "$RANGE" --tag "$CI_COMMIT_TAG" --strip header -o release-notes.md
     - cat release-notes.md
-    - grep -q '^- ' release-notes.md || { echo "警告: changelog 里没有条目，检查 cliff.toml 的 commit 前缀匹配" >&2; exit 1; }
+    - |
+      if ! grep -q '^- ' release-notes.md; then
+        echo "changelog 里没有条目，检查 cliff.toml 的 commit 前缀匹配" >&2
+        exit 1
+      fi
   release:
     tag_name: $CI_COMMIT_TAG
     name: "Release $CI_COMMIT_TAG"
