@@ -1,0 +1,193 @@
+# tutuicmptunnel-kmod CI
+#
+# 两层结构：
+#   闸门（每次 push）：24.04 单点，必须绿 —— build-userspace / build-kmod / build-tucrypto
+#   矩阵（定时触发）：20.04 / 22.04 / 24.04 / 26.04 / latest，allow_failure，只为提前预警
+#
+# 镜像放在内网 GitLab Container Registry（地址见 $CI_REGISTRY_IMAGE）：
+#   1) l114 上执行一次:
+#        REGISTRY=<registry-prefix> ci/build-image.sh
+#   2) l114 的 Docker 要信任 registry 的自签证书:
+#        /etc/docker/certs.d/<registry-host>/ca.crt
+#   3) runner 用默认 pull_policy（always），重建镜像后 job 能自动用新的
+# 依赖都在镜像里，job 里不再执行 apt。
+#
+# 发布：推一个 v* tag 即自动触发 build → release 两个 stage，
+# release job 用 git-cliff 从提交历史生成 changelog 作为 release 描述，
+# 并把 .ko / 三个用户态二进制作为 assets 链接挂上去。
+#
+# 内网 GitLab 要求 runner 侧做两件事，否则 job 在 clone 阶段就会失败：
+#   1) 容器内能解析域名 —— /etc/gitlab-runner/config.toml:
+#        [runners.docker]
+#          extra_hosts = ["<gitlab-host>:<gitlab-ip>"]
+#   2) 容器内信任自签 CA —— 把服务器证书挂到 /etc/gitlab-certs/ca.crt（下面 GIT_SSL_CAINFO 指向它）:
+#        [runners.docker]
+#          volumes = ["/cache", "/etc/gitlab-runner/certs/<gitlab-host>.crt:/etc/gitlab-certs/ca.crt:ro"]
+
+workflow:
+  rules:
+    - if: $CI_COMMIT_TAG
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH && $CI_OPEN_MERGE_REQUESTS
+      when: never
+    - if: $CI_COMMIT_BRANCH
+
+stages:
+  - build
+  - release
+
+variables:
+  DEBIAN_FRONTEND: noninteractive
+  CMAKE_BUILD_TYPE: Release
+  # 容器内的 git 用这份 CA 校验内网 GitLab（由 runner 的 volumes 挂载进来）
+  GIT_SSL_CAINFO: /etc/gitlab-certs/ca.crt
+  CI_IMAGE_TAG: "24.04"
+  # 镜像由 ci/build-image.sh 构建并推送到项目 registry
+  CI_IMAGE: "$CI_REGISTRY_IMAGE/ci:$CI_IMAGE_TAG"
+  CI_KMOD_IMAGE: "$CI_REGISTRY_IMAGE/ci-kmod:$CI_IMAGE_TAG"
+
+default:
+  image: $CI_IMAGE
+  interruptible: true
+
+# 闸门 job 只在非定时流水线里跑，避免夜间矩阵把同一份 24.04 再编译一遍
+.gate-rules:
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule"
+      when: never
+    - when: on_success
+
+# ── 闸门：用户态（ktuctl / tuctl_client / tuctl_server）──────────────────────
+build-userspace:
+  extends: .gate-rules
+  stage: build
+  script:
+    - cmake -S . -B build/ci-usermode
+      -DCMAKE_BUILD_TYPE="${CMAKE_BUILD_TYPE}"
+      -DENABLE_HARDEN_MODE=1
+    - cmake --build build/ci-usermode -j"$(nproc)"
+    - |
+      for bin in build/ci-usermode/ktuctl/ktuctl \
+                 build/ci-usermode/tuserver/tuctl_client \
+                 build/ci-usermode/tuserver/tuctl_server; do
+        test -x "$bin" || { echo "缺少产物: $bin"; exit 1; }
+      done
+  artifacts:
+    name: "$CI_PROJECT_NAME-usermode-$CI_COMMIT_SHORT_SHA"
+    paths:
+      - build/ci-usermode/ktuctl/ktuctl
+      - build/ci-usermode/tuserver/tuctl_client
+      - build/ci-usermode/tuserver/tuctl_server
+    expire_in: 1 week
+
+# ── 闸门：内核模块 ───────────────────────────────────────────────────────────
+# 容器内 uname -r 是宿主机内核，无法用 /lib/modules/$(uname -r)/build，
+# 因此显式选择镜像里已安装的头文件目录作为 KSRC。
+build-kmod:
+  extends: .gate-rules
+  stage: build
+  image: $CI_KMOD_IMAGE
+  script:
+    # 仅做 configure，用于生成 kmod/Makefile 与 kmod/dkms.conf
+    - cmake -S . -B build/ci-kmod -DCMAKE_BUILD_TYPE="${CMAKE_BUILD_TYPE}"
+    - |
+      KDIR="$(ls -d /usr/src/linux-headers-*-generic 2>/dev/null | sort -V | tail -n1)"
+      if [ -z "$KDIR" ] || [ ! -f "$KDIR/Makefile" ]; then
+        echo "未找到内核头文件，请确认镜像里装了 linux-headers-generic" >&2
+        exit 1
+      fi
+      echo "使用内核头文件: $KDIR"
+      make -C kmod KSRC="$KDIR" -j"$(nproc)"
+    - modinfo kmod/tutuicmptunnel.ko | head -n 10
+  artifacts:
+    name: "$CI_PROJECT_NAME-kmod-$CI_COMMIT_SHORT_SHA"
+    paths:
+      - kmod/tutuicmptunnel.ko
+    expire_in: 1 week
+
+# ── 闸门：不依赖 libsodium，走内置 tucrypto 后端 ─────────────────────────────
+build-tucrypto:
+  extends: .gate-rules
+  stage: build
+  script:
+    - cmake -S . -B build/ci-tucrypto
+      -DCMAKE_BUILD_TYPE="${CMAKE_BUILD_TYPE}"
+      -DENABLE_HARDEN_MODE=1
+      -DUSE_TUCRYPTO=ON
+    - cmake --build build/ci-tucrypto -j"$(nproc)"
+
+# ── 矩阵：多发行版 + 各自的内核头文件 ────────────────────────────────────────
+# 定时流水线触发；也可在 Build → Pipelines → Run pipeline 里传 RUN_MATRIX=1 手动跑。
+# 允许失败：它是预警通道，不挡合并。
+build-matrix:
+  stage: build
+  image: "$CI_REGISTRY_IMAGE/ci-kmod:$DISTRO"
+  allow_failure: true
+  interruptible: true
+  parallel:
+    matrix:
+      - DISTRO: ["20.04", "22.04", "24.04", "26.04", "latest"]
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule"
+    - if: $RUN_MATRIX
+  script:
+    - echo "== ${DISTRO} =="; grep PRETTY_NAME /etc/os-release
+    - gcc --version | head -1
+    - cmake -S . -B build/matrix
+      -DCMAKE_BUILD_TYPE="${CMAKE_BUILD_TYPE}"
+      -DENABLE_HARDEN_MODE=1
+    - cmake --build build/matrix -j"$(nproc)"
+    - |
+      KDIR="$(ls -d /usr/src/linux-headers-*-generic 2>/dev/null | sort -V | tail -n1)"
+      if [ -z "$KDIR" ] || [ ! -f "$KDIR/Makefile" ]; then
+        echo "未找到内核头文件" >&2
+        exit 1
+      fi
+      echo "内核头文件: $KDIR"
+      make -C kmod KSRC="$KDIR" -j"$(nproc)"
+
+# ── 发布：tag 触发，git-cliff 生成 changelog ─────────────────────────────────
+# 用法: git tag v1.7.0 && git push gitlab v1.7.0
+# glab / git-cliff 都在 CI 镜像里，这里只负责生成描述并发布。
+release:
+  stage: release
+  rules:
+    - if: $CI_COMMIT_TAG =~ /^v\d+\.\d+/
+  variables:
+    # git-cliff 需要完整历史与 tag
+    GIT_DEPTH: "0"
+    GIT_FETCH_EXTRA_FLAGS: "--tags --prune"
+    # glab 通过它信任内网自签证书
+    SSL_CERT_FILE: /etc/gitlab-certs/ca.crt
+  script:
+    - |
+      # tag 已经在克隆里，不能用 --unreleased（会被认为没有待发布提交），
+      # 改为显式区间：上一个 tag .. 当前 tag
+      PREV="$(git describe --tags --abbrev=0 "${CI_COMMIT_TAG}^" 2>/dev/null || true)"
+      if [ -n "$PREV" ]; then RANGE="${PREV}..${CI_COMMIT_TAG}"; else RANGE="${CI_COMMIT_TAG}"; fi
+      echo "changelog 范围: ${RANGE}"
+      git-cliff "$RANGE" --tag "$CI_COMMIT_TAG" --strip header -o release-notes.md
+    - cat release-notes.md
+    - |
+      if ! grep -q '^- ' release-notes.md; then
+        echo "changelog 里没有条目，检查 cliff.toml 的 commit 前缀匹配" >&2
+        exit 1
+      fi
+  release:
+    tag_name: $CI_COMMIT_TAG
+    name: "Release $CI_COMMIT_TAG"
+    description: "./release-notes.md"
+    assets:
+      links:
+        - name: "tutuicmptunnel.ko"
+          url: "$CI_PROJECT_URL/-/jobs/artifacts/$CI_COMMIT_TAG/raw/kmod/tutuicmptunnel.ko?job=build-kmod"
+        - name: "ktuctl"
+          url: "$CI_PROJECT_URL/-/jobs/artifacts/$CI_COMMIT_TAG/raw/build/ci-usermode/ktuctl/ktuctl?job=build-userspace"
+        - name: "tuctl_client"
+          url: "$CI_PROJECT_URL/-/jobs/artifacts/$CI_COMMIT_TAG/raw/build/ci-usermode/tuserver/tuctl_client?job=build-userspace"
+        - name: "tuctl_server"
+          url: "$CI_PROJECT_URL/-/jobs/artifacts/$CI_COMMIT_TAG/raw/build/ci-usermode/tuserver/tuctl_server?job=build-userspace"
+  artifacts:
+    paths:
+      - release-notes.md
+    expire_in: 1 week
