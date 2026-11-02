@@ -176,8 +176,15 @@ release:
     # glab 通过它信任内网自签证书
     SSL_CERT_FILE: /etc/gitlab-certs/ca.crt
   script:
-    - git-cliff --unreleased --tag "$CI_COMMIT_TAG" --strip header -o release-notes.md
+    - |
+      # tag 已经在克隆里，不能用 --unreleased（会被认为没有待发布提交），
+      # 改为显式区间：上一个 tag .. 当前 tag
+      PREV="$(git describe --tags --abbrev=0 "${CI_COMMIT_TAG}^" 2>/dev/null || true)"
+      if [ -n "$PREV" ]; then RANGE="${PREV}..${CI_COMMIT_TAG}"; else RANGE="${CI_COMMIT_TAG}"; fi
+      echo "changelog 范围: ${RANGE}"
+      git-cliff "$RANGE" --tag "$CI_COMMIT_TAG" --strip header -o release-notes.md
     - cat release-notes.md
+    - grep -q '^- ' release-notes.md || { echo "警告: changelog 里没有条目，检查 cliff.toml 的 commit 前缀匹配" >&2; exit 1; }
   release:
     tag_name: $CI_COMMIT_TAG
     name: "Release $CI_COMMIT_TAG"
