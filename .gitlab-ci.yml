@@ -164,6 +164,7 @@ build-matrix:
 
 # ── 发布：tag 触发，git-cliff 生成 changelog ─────────────────────────────────
 # 用法: git tag v1.7.0 && git push gitlab v1.7.0
+# glab / git-cliff 都在 CI 镜像里，这里只负责生成描述并发布。
 release:
   stage: release
   rules:
@@ -172,47 +173,25 @@ release:
     # git-cliff 需要完整历史与 tag
     GIT_DEPTH: "0"
     GIT_FETCH_EXTRA_FLAGS: "--tags --prune"
-    GIT_CLIFF_VERSION: "2.14.2"
-    # 需要走 l114 上的 Clash 时，取消下面两行注释，并在 Clash 里打开 Allow LAN
-    # HTTPS_PROXY: "http://192.168.254.114:10808"
-    # HTTP_PROXY: "http://192.168.254.114:10808"
-    NO_PROXY: "gitlab.zdxlz.com,mirrors.ustc.edu.cn,localhost,127.0.0.1,192.168.0.0/16"
+    # glab 通过它信任内网自签证书
+    SSL_CERT_FILE: /etc/gitlab-certs/ca.crt
   script:
-    - |
-      V="${GIT_CLIFF_VERSION}"
-      F="git-cliff-${V}-x86_64-unknown-linux-musl.tar.gz"
-      ok=0
-      for base in "https://github.com" "https://ghfast.top/https://github.com" "https://gh-proxy.com/https://github.com"; do
-        echo "尝试下载: ${base}"
-        if curl -fsSL --connect-timeout 8 --max-time 120 "${base}/orhun/git-cliff/releases/download/v${V}/${F}" -o /tmp/gc.tgz; then
-          tar xzf /tmp/gc.tgz -C /usr/local/bin --strip-components=1 && ok=1 && break
-        fi
-      done
-      [ "$ok" = 1 ] || { echo "git-cliff 下载失败：GitHub 不可达且镜像站也失败" >&2; exit 1; }
-    - git-cliff --version
     - git-cliff --unreleased --tag "$CI_COMMIT_TAG" --strip header -o release-notes.md
     - cat release-notes.md
-    - |
-      # 直接用 Releases API，避免依赖镜像里的 release-cli/glab
-      CA=/etc/gitlab-certs/ca.crt
-      [ -f "$CA" ] || CA=/etc/ssl/certs/ca-certificates.crt
-      ART="${CI_PROJECT_URL}/-/jobs/artifacts/${CI_COMMIT_TAG}/raw"
-      curl -sS --fail-with-body --request POST \
-        --header "JOB-TOKEN: ${CI_JOB_TOKEN}" \
-        --cacert "$CA" \
-        --data-urlencode "name=Release ${CI_COMMIT_TAG}" \
-        --data-urlencode "tag_name=${CI_COMMIT_TAG}" \
-        --data-urlencode "description@release-notes.md" \
-        --data-urlencode "assets[links][0][name]=tutuicmptunnel.ko" \
-        --data-urlencode "assets[links][0][url]=${ART}/kmod/tutuicmptunnel.ko?job=build-kmod" \
-        --data-urlencode "assets[links][1][name]=ktuctl" \
-        --data-urlencode "assets[links][1][url]=${ART}/build/ci-usermode/ktuctl/ktuctl?job=build-userspace" \
-        --data-urlencode "assets[links][2][name]=tuctl_client" \
-        --data-urlencode "assets[links][2][url]=${ART}/build/ci-usermode/tuserver/tuctl_client?job=build-userspace" \
-        --data-urlencode "assets[links][3][name]=tuctl_server" \
-        --data-urlencode "assets[links][3][url]=${ART}/build/ci-usermode/tuserver/tuctl_server?job=build-userspace" \
-        "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/releases" > /dev/null
-      echo "已创建 Release ${CI_COMMIT_TAG}"
+  release:
+    tag_name: $CI_COMMIT_TAG
+    name: "Release $CI_COMMIT_TAG"
+    description: "./release-notes.md"
+    assets:
+      links:
+        - name: "tutuicmptunnel.ko"
+          url: "$CI_PROJECT_URL/-/jobs/artifacts/$CI_COMMIT_TAG/raw/kmod/tutuicmptunnel.ko?job=build-kmod"
+        - name: "ktuctl"
+          url: "$CI_PROJECT_URL/-/jobs/artifacts/$CI_COMMIT_TAG/raw/build/ci-usermode/ktuctl/ktuctl?job=build-userspace"
+        - name: "tuctl_client"
+          url: "$CI_PROJECT_URL/-/jobs/artifacts/$CI_COMMIT_TAG/raw/build/ci-usermode/tuserver/tuctl_client?job=build-userspace"
+        - name: "tuctl_server"
+          url: "$CI_PROJECT_URL/-/jobs/artifacts/$CI_COMMIT_TAG/raw/build/ci-usermode/tuserver/tuctl_server?job=build-userspace"
   artifacts:
     paths:
       - release-notes.md

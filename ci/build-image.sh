@@ -18,6 +18,8 @@ set -euo pipefail
 DISTROS=${DISTROS:-"20.04 22.04 24.04 26.04 latest"}
 TAG_MAIN=${TAG_MAIN:-24.04}
 REGISTRY=${REGISTRY:-}
+# 构建时访问外网（下载 glab）用的代理，例如 http://127.0.0.1:10808
+BUILD_PROXY=${BUILD_PROXY:-}
 
 cd "$(dirname "$0")/.."
 
@@ -39,11 +41,16 @@ build() {
   fi
 }
 
-build ci "$TAG_MAIN"
+PROXY_ARGS=()
+if [ -n "$BUILD_PROXY" ]; then
+  PROXY_ARGS=(--build-arg "HTTPS_PROXY=$BUILD_PROXY" --build-arg "HTTP_PROXY=$BUILD_PROXY")
+fi
+
+build ci "$TAG_MAIN" "${PROXY_ARGS[@]}"
 
 for d in ${DISTROS}; do
   echo "=== ubuntu:${d} ==="
-  build ci-kmod "$d" --build-arg "BASE_IMAGE=ubuntu:${d}" --build-arg WITH_KMOD_DEPS=1
+  build ci-kmod "$d" --build-arg "BASE_IMAGE=ubuntu:${d}" --build-arg WITH_KMOD_DEPS=1 "${PROXY_ARGS[@]}"
 done
 
 echo "完成:"
