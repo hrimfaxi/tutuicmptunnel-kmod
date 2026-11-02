@@ -1,0 +1,157 @@
+# tutuicmptunnel-kmod CI
+#
+# 两层结构：
+#   闸门（每次 push）：24.04 单点，必须绿 —— build-userspace / build-kmod / build-tucrypto
+#   矩阵（定时触发）：20.04 / 22.04 / 24.04 / 26.04 / latest，allow_failure，只为提前预警
+#
+# 镜像放在内网 GitLab Container Registry（gitlab.zdxlz.com:5050）：
+#   1) l114 上执行一次:
+#        REGISTRY=gitlab.zdxlz.com:5050/crypto/tutuicmptunnel-kmod ci/build-image.sh
+#   2) l114 的 Docker 要信任 registry 的自签证书:
+#        /etc/docker/certs.d/gitlab.zdxlz.com:5050/ca.crt
+#   3) runner 用默认 pull_policy（always），重建镜像后 job 能自动用新的
+# 依赖都在镜像里，job 里不再执行 apt。
+#
+# 内网 GitLab（gitlab.zdxlz.com）要求 runner 侧做两件事，否则 job 在 clone 阶段就会失败：
+#   1) 容器内能解析域名 —— /etc/gitlab-runner/config.toml:
+#        [runners.docker]
+#          extra_hosts = ["gitlab.zdxlz.com:192.168.254.114"]
+#   2) 容器内信任自签 CA —— 把服务器证书挂到 /etc/gitlab-certs/ca.crt（下面 GIT_SSL_CAINFO 指向它）:
+#        [runners.docker]
+#          volumes = ["/cache", "/etc/gitlab-runner/certs/gitlab.zdxlz.com.crt:/etc/gitlab-certs/ca.crt:ro"]
+
+workflow:
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH && $CI_OPEN_MERGE_REQUESTS
+      when: never
+    - if: $CI_COMMIT_BRANCH
+
+stages:
+  - build
+
+variables:
+  DEBIAN_FRONTEND: noninteractive
+  CMAKE_BUILD_TYPE: Release
+  # 容器内的 git 用这份 CA 校验内网 GitLab（由 runner 的 volumes 挂载进来）
+  GIT_SSL_CAINFO: /etc/gitlab-certs/ca.crt
+  CI_IMAGE_TAG: "24.04"
+  # 镜像由 ci/build-image.sh 构建并推送到项目 registry
+  CI_IMAGE: "$CI_REGISTRY_IMAGE/ci:$CI_IMAGE_TAG"
+  CI_KMOD_IMAGE: "$CI_REGISTRY_IMAGE/ci-kmod:$CI_IMAGE_TAG"
+
+default:
+  image: $CI_IMAGE
+  interruptible: true
+
+# 闸门 job 只在非定时流水线里跑，避免夜间矩阵把同一份 24.04 再编译一遍
+.gate-rules:
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule"
+      when: never
+    - when: on_success
+
+# 手动触发的排障 job：跳过 clone，检查容器内的 DNS / CA / clone URL 形态。
+debug-runner:
+  stage: .pre
+  when: manual
+  allow_failure: true
+  variables:
+    GIT_STRATEGY: none
+  script:
+    - echo "== /etc/hosts =="; cat /etc/hosts
+    - echo "== getent =="; getent hosts gitlab.zdxlz.com || echo "RESOLVE FAILED"
+    - echo "== CA 挂载 =="; ls -l /etc/gitlab-certs/ || echo "NO CA MOUNT"
+    - echo "== curl IP =="; curl -sS -o /dev/null -w '%{http_code}\n' -k --max-time 10 https://192.168.254.114/ || true
+    - echo "== curl host =="; curl -sS -o /dev/null -w '%{http_code}\n' --cacert /etc/gitlab-certs/ca.crt --max-time 10 https://gitlab.zdxlz.com/ || true
+    - echo "== clone URL =="; echo "${CI_REPOSITORY_URL}" | sed -E 's#//[^@]*@#//***@#'
+    - echo "== git/curl =="; git --version; curl --version | head -1
+
+# ── 闸门：用户态（ktuctl / tuctl_client / tuctl_server）──────────────────────
+build-userspace:
+  extends: .gate-rules
+  stage: build
+  script:
+    - cmake -S . -B build/ci-usermode
+      -DCMAKE_BUILD_TYPE="${CMAKE_BUILD_TYPE}"
+      -DENABLE_HARDEN_MODE=1
+    - cmake --build build/ci-usermode -j"$(nproc)"
+    - |
+      for bin in build/ci-usermode/ktuctl/ktuctl \
+                 build/ci-usermode/tuserver/tuctl_client \
+                 build/ci-usermode/tuserver/tuctl_server; do
+        test -x "$bin" || { echo "缺少产物: $bin"; exit 1; }
+      done
+  artifacts:
+    name: "$CI_PROJECT_NAME-usermode-$CI_COMMIT_SHORT_SHA"
+    paths:
+      - build/ci-usermode/ktuctl/ktuctl
+      - build/ci-usermode/tuserver/tuctl_client
+      - build/ci-usermode/tuserver/tuctl_server
+    expire_in: 1 week
+
+# ── 闸门：内核模块 ───────────────────────────────────────────────────────────
+# 容器内 uname -r 是宿主机内核，无法用 /lib/modules/$(uname -r)/build，
+# 因此显式选择镜像里已安装的头文件目录作为 KSRC。
+build-kmod:
+  extends: .gate-rules
+  stage: build
+  image: $CI_KMOD_IMAGE
+  script:
+    # 仅做 configure，用于生成 kmod/Makefile 与 kmod/dkms.conf
+    - cmake -S . -B build/ci-kmod -DCMAKE_BUILD_TYPE="${CMAKE_BUILD_TYPE}"
+    - |
+      KDIR="$(ls -d /usr/src/linux-headers-*-generic 2>/dev/null | sort -V | tail -n1)"
+      if [ -z "$KDIR" ] || [ ! -f "$KDIR/Makefile" ]; then
+        echo "未找到内核头文件，请确认镜像里装了 linux-headers-generic" >&2
+        exit 1
+      fi
+      echo "使用内核头文件: $KDIR"
+      make -C kmod KSRC="$KDIR" -j"$(nproc)"
+    - modinfo kmod/tutuicmptunnel.ko | head -n 10
+  artifacts:
+    name: "$CI_PROJECT_NAME-kmod-$CI_COMMIT_SHORT_SHA"
+    paths:
+      - kmod/tutuicmptunnel.ko
+    expire_in: 1 week
+
+# ── 闸门：不依赖 libsodium，走内置 tucrypto 后端 ─────────────────────────────
+build-tucrypto:
+  extends: .gate-rules
+  stage: build
+  script:
+    - cmake -S . -B build/ci-tucrypto
+      -DCMAKE_BUILD_TYPE="${CMAKE_BUILD_TYPE}"
+      -DENABLE_HARDEN_MODE=1
+      -DUSE_TUCRYPTO=ON
+    - cmake --build build/ci-tucrypto -j"$(nproc)"
+
+# ── 矩阵：多发行版 + 各自的内核头文件 ────────────────────────────────────────
+# 定时流水线触发；也可在 Build → Pipelines → Run pipeline 里传 RUN_MATRIX=1 手动跑。
+# 允许失败：它是预警通道，不挡合并。
+build-matrix:
+  stage: build
+  image: "tuci-ci-kmod:$DISTRO"
+  allow_failure: true
+  interruptible: true
+  parallel:
+    matrix:
+      - DISTRO: ["20.04", "22.04", "24.04", "26.04", "latest"]
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule"
+    - if: $RUN_MATRIX
+  script:
+    - echo "== ${DISTRO} =="; grep PRETTY_NAME /etc/os-release
+    - gcc --version | head -1
+    - cmake -S . -B build/matrix
+      -DCMAKE_BUILD_TYPE="${CMAKE_BUILD_TYPE}"
+      -DENABLE_HARDEN_MODE=1
+    - cmake --build build/matrix -j"$(nproc)"
+    - |
+      KDIR="$(ls -d /usr/src/linux-headers-*-generic 2>/dev/null | sort -V | tail -n1)"
+      if [ -z "$KDIR" ] || [ ! -f "$KDIR/Makefile" ]; then
+        echo "未找到内核头文件" >&2
+        exit 1
+      fi
+      echo "内核头文件: $KDIR"
+      make -C kmod KSRC="$KDIR" -j"$(nproc)"
