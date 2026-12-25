@@ -4,22 +4,6 @@
 #define unlikely(x) __builtin_expect(!!(x), 0)
 #endif
 
-#define redecl(_type, _name, _off, _ctx, _ret, _method)                                                                        \
-  _name = ({                                                                                                                   \
-    _type *_ptr = (void *) (__u64) (_ctx)->data + (_off);                                                                      \
-    if (unlikely((__u64) _ptr + sizeof(_type) > (__u64) _method(_ctx)))                                                        \
-      return _ret;                                                                                                             \
-    _ptr;                                                                                                                      \
-  })
-#define redecl_skb(_type, _name, _off, _ctx, _ret) redecl(_type, _name, _off, _ctx, _ret, skb_data_end)
-
-#define redecl_ok(type, name, off, skb)   redecl_skb(type, name, off, skb, TC_ACT_OK)
-#define redecl_shot(type, name, off, skb) redecl_skb(type, name, off, skb, TC_ACT_SHOT)
-
-#define decl_skb(type, name, off, ctx, ret) type *redecl_skb(type, name, off, ctx, ret)
-#define decl_ok(type, name, off, skb)       decl_skb(type, name, off, skb, TC_ACT_OK)
-#define decl_shot(type, name, off, skb)     decl_skb(type, name, off, skb, TC_ACT_SHOT)
-
 // Variadic dispatch: supports ret value + up to 4 printf-style arguments.
 #define _get_macro(_0, _1, _2, _3, _4, _5, NAME, ...) NAME
 
@@ -68,18 +52,7 @@
     _ret;                                                                                                                      \
   })
 
-// Same as `try`, but returns -errno
-#define try_e(expr, ...)                                                                                                       \
-  ({                                                                                                                           \
-    long _ret = (expr);                                                                                                        \
-    if (unlikely(_ret < 0)) {                                                                                                  \
-      _ret = -errno;                                                                                                           \
-      ret(_ret, ##__VA_ARGS__);                                                                                                \
-    }                                                                                                                          \
-    _ret;                                                                                                                      \
-  })
-
-// `try_e` but `err_cleanup`.
+// `try`, but maps failures to -errno and jumps to `err_cleanup`.
 #define try2_e(expr, ...)                                                                                                      \
   ({                                                                                                                           \
     long _ret = (expr);                                                                                                        \
@@ -88,17 +61,6 @@
       err_cleanup(_ret, ##__VA_ARGS__);                                                                                        \
     }                                                                                                                          \
     _ret;                                                                                                                      \
-  })
-
-// Similar to `try_e`, but for function that returns a pointer.
-#define try_p(expr, ...)                                                                                                       \
-  ({                                                                                                                           \
-    void *_ptr = (expr);                                                                                                       \
-    if (unlikely(!_ptr)) {                                                                                                     \
-      long _ret = -errno;                                                                                                      \
-      ret(_ret, ##__VA_ARGS__);                                                                                                \
-    }                                                                                                                          \
-    _ptr;                                                                                                                      \
   })
 
 // Similar to `try2_e`, but for function that returns a pointer.
@@ -112,18 +74,6 @@
     _ptr;                                                                                                                      \
   })
 
-// Tests int return value from a function, but return a different value when failed.
-#define try_ret(expr, ret)                                                                                                     \
-  ({                                                                                                                           \
-    int _val = (expr);                                                                                                         \
-    if (unlikely(_val < 0))                                                                                                    \
-      return ret;                                                                                                              \
-    _val;                                                                                                                      \
-  })
-
-#define try_ok(x)   try_ret(x, TC_ACT_OK)
-#define try_shot(x) try_ret(x, TC_ACT_SHOT)
-
 #define try2_ret(expr, retval, ...)                                                                                            \
   ({                                                                                                                           \
     long _ret = (expr);                                                                                                        \
@@ -131,32 +81,6 @@
       err_cleanup(retval, ##__VA_ARGS__);                                                                                      \
     _ret;                                                                                                                      \
   })
-
-#define try2_p_ret(expr, retval, ...)                                                                                          \
-  ({                                                                                                                           \
-    void *_ptr = (expr);                                                                                                       \
-    if (unlikely(!_ptr))                                                                                                       \
-      err_cleanup(retval, ##__VA_ARGS__);                                                                                      \
-    _ptr;                                                                                                                      \
-  })
-
-#define try2_ok(x, ...)   try2_ret(x, TC_ACT_OK, ##__VA_ARGS__)
-#define try2_shot(x, ...) try2_ret(x, TC_ACT_SHOT, ##__VA_ARGS__)
-
-#define try2_p_ok(x, ...)   try2_p_ret(x, TC_ACT_OK, ##__VA_ARGS__)
-#define try2_p_shot(x, ...) try2_p_ret(x, TC_ACT_SHOT, ##__VA_ARGS__)
-
-// Tests pointer return value from a function, but return a different value when failed.
-#define try_p_ret(expr, ret)                                                                                                   \
-  ({                                                                                                                           \
-    void *_ptr = (expr);                                                                                                       \
-    if (unlikely(!_ptr))                                                                                                       \
-      return ret;                                                                                                              \
-    _ptr;                                                                                                                      \
-  })
-
-#define try_p_ok(x)   try_p_ret(x, TC_ACT_OK)
-#define try_p_shot(x) try_p_ret(x, TC_ACT_SHOT)
 
 #define strret   strerror(-_ret)
 #define strerrno strerror(errno)
