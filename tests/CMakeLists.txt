@@ -85,6 +85,11 @@ if(NOT WIN32)
   add_test(NAME command_runner COMMAND test_command_runner)
 endif()
 
+add_executable(test_token_bucket test_token_bucket.c ${CMAKE_SOURCE_DIR}/tuserver/ratelimiter.c)
+target_include_directories(test_token_bucket PRIVATE
+  ${CMAKE_SOURCE_DIR}/tuserver ${CMAKE_SOURCE_DIR}/common ${CMAKE_SOURCE_DIR}/tucrypto)
+add_test(NAME token_bucket COMMAND test_token_bucket)
+
 add_executable(test_replay_window test_replay_window.c ${CMAKE_SOURCE_DIR}/tuserver/common.c)
 target_include_directories(test_replay_window PRIVATE ${CMAKE_SOURCE_DIR}/tuserver ${CMAKE_SOURCE_DIR}/common ${CMAKE_SOURCE_DIR}/tucrypto)
 target_link_libraries(test_replay_window PRIVATE common pthread)
