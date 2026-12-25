@@ -33,6 +33,7 @@ modprobe tutuicmptunnel force_sw_checksum=1 allowed_uid=1000
 | `egress_peer_map_size` | egress peer map 大小，必须为 2 的幂次，且不小于 256。 | `1024` |
 | `ingress_peer_map_size` | ingress peer map 大小，必须为 2 的幂次，且不小于 256。 | `1024` |
 | `session_map_size` | session map 大小，必须为 2 的幂次，且不小于 256。 | `16384` |
+| `local_only` | 仅客户端拦截模式。为 `1` 时，egress 钩子注册在 `NF_INET_LOCAL_OUT`，只拦截本机产生的 UDP；为 `0` 时，注册在 `NF_INET_POST_ROUTING`，转发/路由的 UDP 也会被拦截（服务端模式）。 | `0`（关闭） |
 
 > [!NOTE]
 > 只有 `force_sw_checksum`、`allowed_uid`、`allowed_gid` 支持运行时动态调整；其余参数在模块加载后无法修改，需重新加载模块才能变更。
@@ -48,6 +49,15 @@ modprobe tutuicmptunnel force_sw_checksum=1 allowed_uid=1000
 # 启用软件校验和
 echo 1 > /sys/module/tutuicmptunnel/parameters/force_sw_checksum
 ```
+
+## 分片与 GSO 处理
+
+隧道需要原地改写 UDP/ICMP 头部，因此只处理未分片、非 GSO 的数据包：
+
+- **IPv4 分片**：命中隧道流的首片（携带 L4 头部）会被丢弃并计入 `fragmented`；非首片不含 L4 头部，原样放行。
+- **GSO 包**：入口和出口都会丢弃设置了 `skb_is_gso()` 的数据包，并计入 `gso`。
+
+因此，大到需要 IP 分片或 GSO 的 UDP 数据报（通常超过路径 MTU）不会走隧道，而是被静默丢弃。可通过 `ktuctl status debug` 的 `Packets:` 部分查看 `fragmented` 和 `GSO` 计数。请将隧道 UDP 数据报控制在路径 MTU 以内以避免丢弃。
 
 ## 备注与建议
 
