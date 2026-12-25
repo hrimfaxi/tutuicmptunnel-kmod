@@ -5,6 +5,13 @@ target_include_directories(test_mnl_error PRIVATE ${CMAKE_SOURCE_DIR}/ktuctl ${C
 target_link_libraries(test_mnl_error PRIVATE ${LIBMNL_LIBRARIES})
 add_test(NAME mnl_error COMMAND test_mnl_error)
 
+add_test(NAME install_server_psk
+  COMMAND bash ${CMAKE_SOURCE_DIR}/tests/test_install_server_psk.sh ${CMAKE_SOURCE_DIR}/scripts/install-server.sh)
+
+add_test(NAME install_server_services
+  COMMAND bash ${CMAKE_SOURCE_DIR}/tests/test_install_server_services.sh
+    ${CMAKE_SOURCE_DIR}/scripts/install-server.sh ${CMAKE_SOURCE_DIR})
+
 if(TARGET ktuctl)
   add_test(NAME help_no_reaper COMMAND $<TARGET_FILE:ktuctl> help)
   set_tests_properties(help_no_reaper PROPERTIES FAIL_REGULAR_EXPRESSION "reaper")

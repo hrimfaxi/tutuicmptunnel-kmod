@@ -194,6 +194,8 @@ curl -fsSL https://raw.githubusercontent.com/hrimfaxi/tutuicmptunnel-kmod/master
 
 脚本会自动检测网卡、生成随机 PSK，并在安装完成后打印——**请妥善保存**，客户端连接时需要使用。
 
+> ℹ️ `tuctl_server` 与 `tuctl_client` 必须使用相同的 Argon2id 内存限制（环境变量 `TUTUICMPTUNNEL_PWHASH_MEMLIMIT`，单位字节，默认 64 MiB）。如果在服务端调低（例如 `TUTU_MEMLIMIT=1048576` 或 OpenWrt 场景），所有客户端也必须设置相同的值。
+
 > ⚠️ 服务器与客户端都需要准确的系统时间（NTP 同步）。检查：`timedatectl | grep "System clock synchronized:"`
 
 ### 手动安装

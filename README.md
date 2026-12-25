@@ -194,6 +194,8 @@ curl -fsSL https://raw.githubusercontent.com/hrimfaxi/tutuicmptunnel-kmod/master
 
 The script auto-detects the network interface, generates a random PSK, and prints it at the end — **save it**, clients need it to connect.
 
+> ℹ️ `tuctl_server` and `tuctl_client` must use the same Argon2id memory limit (`TUTUICMPTUNNEL_PWHASH_MEMLIMIT`, in bytes, default 64 MiB). If you lower it on the server (for example `TUTU_MEMLIMIT=1048576` or on OpenWrt), set the same value on every client.
+
 > ⚠️ NTP must be synchronized on both server and client (timestamp verification). Check with `timedatectl | grep "System clock synchronized:"`.
 
 ### Manual Installation

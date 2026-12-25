@@ -16,8 +16,9 @@ set -euo pipefail
 REPO_URL="${TUTU_REPO_URL:-https://github.com/hrimfaxi/tutuicmptunnel-kmod}"
 INSTALL_DIR="${TUTU_INSTALL_DIR:-/opt/tutuicmptunnel-kmod}"
 SERVER_PORT="${TUTU_SERVER_PORT:-14801}"
-MEMLIMIT="${TUTU_MEMLIMIT:-1048576}"  # 1MB default
+MEMLIMIT="${TUTU_MEMLIMIT:-}"          # empty = default (64 MiB); set same on clients
 NET_IFACE="${TUTU_NET_IFACE:-}"       # auto-detect if empty
+ETC_DIR="${TUTU_ETC_DIR:-/etc}"
 
 # ── Helpers ───────────────────────────────────────────────────────────
 RED='\033[0;31m'
@@ -66,10 +67,10 @@ generate_psk() {
   # Generate a 32-byte random hex string (64 chars)
   if command -v openssl &>/dev/null; then
     openssl rand -hex 32
-  elif [[ -r /dev/urandom ]]; then
-    head -c 32 /dev/urandom | xxd -p -c 64
+  elif [[ -r /dev/urandom ]] && command -v od &>/dev/null && command -v tr &>/dev/null; then
+    od -An -tx1 -N32 /dev/urandom | tr -d ' \n'
   else
-    die "Cannot generate random PSK (no openssl or /dev/urandom)."
+    die "Cannot generate random PSK (need openssl, or od/tr with /dev/urandom)."
   fi
 }
 
@@ -83,8 +84,7 @@ install_deps() {
       apt-get update -qq
       apt-get install -y -qq \
         git libsodium-dev dkms build-essential \
-        "linux-headers-$(uname -r)" flex bison libmnl-dev cmake pkg-config \
-        xxd
+        "linux-headers-$(uname -r)" flex bison libmnl-dev cmake pkg-config
       ;;
     arch)
       pacman -Sy --noconfirm --needed \
@@ -142,20 +142,40 @@ install_services() {
 
   info "Installing systemd service files..."
 
+  local systemd_dir="$ETC_DIR/systemd/system"
+  local env_file="$ETC_DIR/default/tutuicmptunnel-tuctl-server"
+
+  install -d -m 0755 "$systemd_dir" "$ETC_DIR/default"
+
   # kmod server service
   cp "$INSTALL_DIR/contrib/etc/systemd/system/tutuicmptunnel-kmod-server@.service" \
-     /etc/systemd/system/
+     "$systemd_dir/"
 
-  # tuctl_server service (with generated PSK and memlimit)
-  cat > /etc/systemd/system/tutuicmptunnel-tuctl-server.service <<EOF
+  # tuctl_server PSK goes into a root-only environment file, not the unit/argv.
+  (
+    umask 077
+    cat > "$env_file" <<EOF
+TUTUICMPTUNNEL_PSK=${psk}
+EOF
+  )
+  chmod 600 "$env_file"
+
+  local memlimit_env=""
+  if [[ -n "$MEMLIMIT" ]]; then
+    memlimit_env="Environment=\"TUTUICMPTUNNEL_PWHASH_MEMLIMIT=${MEMLIMIT}\""
+  fi
+
+  # tuctl_server service (with generated PSK and optional memlimit)
+  cat > "$systemd_dir/tutuicmptunnel-tuctl-server.service" <<EOF
 [Unit]
 Description=tutuicmptunnel tuctl server
 After=network.target
 
 [Service]
 Type=simple
-Environment="TUTUICMPTUNNEL_PWHASH_MEMLIMIT=${MEMLIMIT}"
-ExecStart=/usr/local/bin/tuctl_server --psk ${psk} --port ${SERVER_PORT}
+EnvironmentFile=${env_file}
+${memlimit_env}
+ExecStart=/usr/local/bin/tuctl_server --psk=\${TUTUICMPTUNNEL_PSK} --port ${SERVER_PORT}
 Restart=on-failure
 RestartSec=5
 
@@ -185,7 +205,11 @@ print_summary() {
   echo "  Network interface : ${iface}"
   echo "  tuctl_server port : ${SERVER_PORT}"
   echo "  PSK               : ${psk}"
-  echo "  Memlimit          : ${MEMLIMIT} bytes"
+  if [[ -n "$MEMLIMIT" ]]; then
+    echo "  Memlimit          : ${MEMLIMIT} bytes (clients MUST set TUTUICMPTUNNEL_PWHASH_MEMLIMIT=${MEMLIMIT})"
+  else
+    echo "  Memlimit          : default 64 MiB (clients use the same default)"
+  fi
   echo ""
   echo "  ⚠️  Save the PSK above — clients need it to connect."
   echo ""
@@ -219,4 +243,6 @@ main() {
   print_summary "$psk" "$iface"
 }
 
-main "$@"
+if [[ -z "${BASH_SOURCE[0]:-}" || "${BASH_SOURCE[0]}" == "$0" ]]; then
+  main "$@"
+fi
