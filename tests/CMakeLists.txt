@@ -25,6 +25,9 @@ add_test(NAME install_server_iface
 add_test(NAME client_script_too_large
   COMMAND bash ${CMAKE_SOURCE_DIR}/tests/test_client_script_limit.sh $<TARGET_FILE:tuctl_client>)
 
+add_test(NAME server_rl_options
+  COMMAND bash ${CMAKE_SOURCE_DIR}/tests/test_server_rl_options.sh $<TARGET_FILE:tuctl_server>)
+
 add_test(NAME install_server_services
   COMMAND bash ${CMAKE_SOURCE_DIR}/tests/test_install_server_services.sh
     ${CMAKE_SOURCE_DIR}/scripts/install-server.sh ${CMAKE_SOURCE_DIR})
