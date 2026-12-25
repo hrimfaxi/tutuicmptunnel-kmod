@@ -1281,6 +1281,8 @@ int cmd_server_add(int argc, char **argv) {
 
   if (xor_specified) {
     try2(tutu_xor_parse_hex(xor_arg, user.xor_key, &user.xor_key_len, sizeof(user.xor_key)), "invalid xor key");
+  } else if (ktuctl_server_add_clears_xor(xor_specified, had_old, old_user.xor_key_len)) {
+    log_warn("server-add without 'xor' will clear the existing XOR key for uid %u; pass 'xor <key>' to keep it", uid);
   }
 
   if (comment) {

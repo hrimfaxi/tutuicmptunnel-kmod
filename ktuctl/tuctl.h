@@ -43,6 +43,10 @@ static inline enum ktuctl_delete_status ktuctl_classify_delete(bool found_egress
   return KTUCTL_DELETE_NOT_FOUND;
 }
 
+static inline bool ktuctl_server_add_clears_xor(bool xor_specified, bool had_old, uint8_t old_xor_key_len) {
+  return !xor_specified && had_old && old_xor_key_len > 0;
+}
+
 /* Format `now` for the dump header. Never dereferences a failed localtime_r(). */
 static inline char *ktuctl_format_local_time(char *buf, size_t len, time_t now) {
   struct tm tm_buf;

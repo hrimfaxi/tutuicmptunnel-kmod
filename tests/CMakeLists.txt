@@ -75,6 +75,10 @@ if(TARGET ktuctl)
   add_executable(test_client_del_result test_client_del_result.c)
   target_include_directories(test_client_del_result PRIVATE ${CMAKE_SOURCE_DIR}/ktuctl)
   add_test(NAME client_del_result COMMAND test_client_del_result)
+
+  add_executable(test_server_add_xor test_server_add_xor.c)
+  target_include_directories(test_server_add_xor PRIVATE ${CMAKE_SOURCE_DIR}/ktuctl)
+  add_test(NAME server_add_xor COMMAND test_server_add_xor)
 endif()
 
 if(USE_TUCRYPTO)
