@@ -19,6 +19,9 @@ add_test(NAME mnl_error COMMAND test_mnl_error)
 add_test(NAME install_server_psk
   COMMAND bash ${CMAKE_SOURCE_DIR}/tests/test_install_server_psk.sh ${CMAKE_SOURCE_DIR}/scripts/install-server.sh)
 
+add_test(NAME install_server_iface
+  COMMAND bash ${CMAKE_SOURCE_DIR}/tests/test_install_server_iface.sh ${CMAKE_SOURCE_DIR}/scripts/install-server.sh)
+
 add_test(NAME install_server_services
   COMMAND bash ${CMAKE_SOURCE_DIR}/tests/test_install_server_services.sh
     ${CMAKE_SOURCE_DIR}/scripts/install-server.sh ${CMAKE_SOURCE_DIR})

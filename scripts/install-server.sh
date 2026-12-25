@@ -54,9 +54,10 @@ detect_iface() {
     echo "$NET_IFACE"
     return
   fi
-  # Pick the default route interface
+  # Pick the default route interface (the token after "dev", not a fixed column:
+  # on-link default routes have no "via <gw>", so the field position shifts)
   local iface
-  iface=$(ip -o route show default 2>/dev/null | awk '{print $5}' | head -1)
+  iface=$(ip -o route show default 2>/dev/null | awk '{for(i=1;i<NF;i++) if($i=="dev"){print $(i+1); exit}}')
   if [[ -z "$iface" ]]; then
     die "Cannot auto-detect network interface. Set TUTU_NET_IFACE manually."
   fi
