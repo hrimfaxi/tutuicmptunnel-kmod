@@ -2,6 +2,8 @@
 
 #include <linux/types.h>
 #include <netinet/in.h>
+#include <stdio.h>
+#include <time.h>
 #include <unistd.h>
 
 #define _STR(x) #x
@@ -25,5 +27,14 @@ void uid_map_free(uid_map_t *map);
 int  uid_map_load(uid_map_t *map, const char *filepath);
 int  uid_map_get_host(const uid_map_t *map, int uid, const char **result_hostname);
 int  uid_map_get_uid(const uid_map_t *map, const char *hostname, int *result_uid);
+
+/* Format `now` for the dump header. Never dereferences a failed localtime_r(). */
+static inline char *ktuctl_format_local_time(char *buf, size_t len, time_t now) {
+  struct tm tm_buf;
+
+  if (!localtime_r(&now, &tm_buf) || !strftime(buf, len, "%F %T %Z", &tm_buf))
+    snprintf(buf, len, "unknown time");
+  return buf;
+}
 
 // vim: set sw=2 ts=2 expandtab:
