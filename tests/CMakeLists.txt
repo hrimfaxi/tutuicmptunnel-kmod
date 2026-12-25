@@ -42,6 +42,9 @@ if(TARGET ktuctl)
   set_tests_properties(reaper_removed PROPERTIES WILL_FAIL TRUE)
   add_test(NAME script_nested
     COMMAND bash ${CMAKE_SOURCE_DIR}/tests/test_script_nested.sh $<TARGET_FILE:ktuctl>)
+  add_test(NAME ktuctl_ui
+    COMMAND bash ${CMAKE_SOURCE_DIR}/tests/test_ktuctl_ui.sh $<TARGET_FILE:ktuctl>)
+
   set(uid_map_lexer_c  ${CMAKE_BINARY_DIR}/ktuctl/uid_map_lexer.c)
   set(uid_map_parser_c ${CMAKE_BINARY_DIR}/ktuctl/uid_map_parser.c)
   set_source_files_properties(${uid_map_lexer_c} ${uid_map_parser_c} PROPERTIES GENERATED TRUE)

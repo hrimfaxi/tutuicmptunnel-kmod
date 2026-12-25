@@ -336,7 +336,7 @@ $ sudo ktuctl
 tutuicmptunnel-kmod: Role: Server, BPF build type: Release
 
 Peers:
-  User: xxxx, Address: xxx.xxx.xxx.xxx, Sport: 37926, Dport: 3322, ICMP: 11403, Comment: yourname
+  User: xxxx, Address: xxx.xxx.xxx.xxx, Dport: 3322, Comment: yourname
 ```
 
 ✅ Once everything is ready: `UDP` traffic sent by the client to port `3322` will be automatically encapsulated as `ICMP`; the server receives and restores it to `UDP` for continued forwarding. **During the entire transmission, intermediate nodes can only see `ICMP Echo` / `Reply` packets.**

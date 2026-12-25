@@ -629,9 +629,9 @@ static int skb_change_type(struct sk_buff *skb, u32 ip_type, u32 l2_len, u32 ip_
   return 0;
 }
 
-static int update_session_map(struct user_info *user, u8 uid, __be16 icmp_seq) {
+static int update_session_map(struct user_info *user, u8 uid, __be16 icmp_id, __be16 icmp_seq) {
   int                err;
-  struct session_key key = {.dport = user->dport, .sport = user->icmp_id, .address = user->address};
+  struct session_key key = {.dport = user->dport, .sport = icmp_id, .address = user->address};
   __u64              now = ktime_get_seconds();
 
   struct session_value *exist = tutu_map_lookup_elem(session_map, &key);
@@ -816,8 +816,19 @@ static unsigned int egress_hook_func(void *priv, struct sk_buff *skb, const stru
 
     uid      = value_ptr->uid;
     icmp_seq = value_ptr->client_sport;
-    try2_ok(check_age(cfg, &lookup_key, value_ptr), "check age: %ld\n", _ret);
-    user = try2_p_ok(tutu_map_lookup_elem(user_map, &uid), "invalid uid: %u\n", uid);
+    if (check_age(cfg, &lookup_key, value_ptr) != 0) {
+      pr_debug("session expired\n");
+      atomic64_inc(&stat->packets_dropped);
+      err = NF_DROP;
+      goto err_cleanup;
+    }
+    user = tutu_map_lookup_elem(user_map, &uid);
+    if (!user) {
+      pr_debug("invalid uid: %u\n", uid);
+      atomic64_inc(&stat->packets_dropped);
+      err = NF_DROP;
+      goto err_cleanup;
+    }
 
     if (skb_is_gso(skb)) {
       pr_debug("cannot handle GSO packets: length %u\n", skb->len);
@@ -832,7 +843,7 @@ static unsigned int egress_hook_func(void *priv, struct sk_buff *skb, const stru
       icmp_type = ICMP6_ECHO_REPLY;
     }
 
-    icmp_id     = user->icmp_id;
+    icmp_id     = lookup_key.sport;
     xor_key     = user->xor_key;
     xor_key_len = user->xor_key_len;
   } else {
@@ -1047,7 +1058,7 @@ static void update_udp_cksum(struct iphdr *ipv4, struct ipv6hdr *ipv6, struct ud
  *
  * 核心机制：
  * - 提取 ICMP code 作为 uid，验证客户端地址
- * - 动态更新 user->icmp_id 为 NAT 改写后的最新值，保证后续 egress 查找有效
+ * - 每个会话的 icmp_id 保存在 session_key 中，egress 按 session 精确回填
  * - 用 (icmp_id, dport) 作为 session_key 插入/更新 session_map；
  *   icmp_seq 存入 client_sport，作为原始 UDP 源端口的"备份通道"
  * - NAT 设备通常改写 icmp_id 但不动 icmp_seq，因此：
@@ -1182,21 +1193,8 @@ static unsigned int ingress_hook_func(void *priv, struct sk_buff *skb, const str
       goto err_cleanup;
     }
 
-    // 优化：只有发生变化才需要更新user_map
-    // icmp_id：客户端更新了icmp_id，此时需要更新
-    if (user->icmp_id != icmp_id) {
-      struct user_info new_user = *user;
-
-      new_user.icmp_id = icmp_id;
-      err              = tutu_map_update_elem(user_map, &uid, &new_user, TUTU_EXIST);
-      pr_debug("user_map updated: uid: %u, icmp_id: %u, %d\n", uid, icmp_id, err);
-
-      /* 重新 lookup 获取最新 user 信息，确保后续使用的字段都是更新后的 */
-      user = try2_p_ok(tutu_map_lookup_elem(user_map, &uid), "cannot get user: %u\n", uid);
-    }
-
-    // 需要更新session_map
-    try2_ok(update_session_map(user, uid, icmp_seq), "update session map: %ld\n", _ret);
+    // 需要更新session_map：每个会话的 icmp_id 保存在 session_key 中，不依赖全局 user->icmp_id
+    try2_ok(update_session_map(user, uid, icmp_id, icmp_seq), "update session map: %ld\n", _ret);
     xor_key     = user->xor_key;
     xor_key_len = user->xor_key_len;
   } else {
@@ -1212,8 +1210,8 @@ static unsigned int ingress_hook_func(void *priv, struct sk_buff *skb, const str
   if (cfg->is_server) {
     try2_ok(user ? 0 : -1, "no user?\n");
     // Server mode
-    // 使用icmp_id作为源端口: nat转换后的值,一定是唯一的
-    udp_src = user->icmp_id;
+    // 使用当前包的 icmp_id 作为源端口: nat转换后的值,一定是唯一的
+    udp_src = icmp_id;
     udp_dst = user->dport;
   } else {
     struct ingress_peer_key peer_key = {

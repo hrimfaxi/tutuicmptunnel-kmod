@@ -1063,7 +1063,7 @@ static int print_server_add_usage(int argc, char **argv) {
   (void) argc;
   fprintf(
     stderr,
-    "Usage: %s %s [OPTIONS] {uid UID | user USERNAME} address ADDR port PORT [icmp-id ID] [sport PORT] [comment COMMENT]\n\n"
+    "Usage: %s %s [OPTIONS] {uid UID | user USERNAME} address ADDR port PORT [comment COMMENT]\n\n"
 
     "  " CMD_SERVER_ADD_SUMMARY ".\n\n"
 
@@ -1074,8 +1074,6 @@ static int print_server_add_usage(int argc, char **argv) {
     "  %-22s The username to authorize.\n"
     "  %-22s The client's source address.\n"
     "  %-22s The destination port on the server for the tunnel.\n"
-    "  %-22s Optional: The specific ICMP ID for the client.\n"
-    "  %-22s Optional: The specific source port for the client.\n"
     "  %-22s Optional: A descriptive comment for this client entry.\n"
     "  %-22s Optional XOR key in hex (1..64 bytes).\n\n"
 
@@ -1085,8 +1083,8 @@ static int print_server_add_usage(int argc, char **argv) {
     "  %-22s Display UID as a number instead of resolving it to a username"
     " in command output. \n",
 
-    STR(PROG_NAME), argv[0], "uid UID", "user USERNAME", "address ADDR", "port PORT", "icmp-id ICMP_ID", "sport PORT",
-    "comment COMMENT", "xor XOR_KEY", "-4", "-6", "-n");
+    STR(PROG_NAME), argv[0], "uid UID", "user USERNAME", "address ADDR", "port PORT", "comment COMMENT", "xor XOR_KEY", "-4",
+    "-6", "-n");
   return 0;
 }
 
@@ -1094,7 +1092,6 @@ int cmd_server_add(int argc, char **argv) {
   uint8_t     uid           = 0;
   const char *address       = NULL;
   uint16_t    port          = 0;
-  uint16_t    icmp_id       = 0;
   bool        uid_set       = false;
   char       *comment       = NULL;
   int         err           = -EINVAL;
@@ -1130,7 +1127,7 @@ int cmd_server_add(int argc, char **argv) {
       if (++i >= argc)
         goto usage;
 
-      try(parse_icmp_id(argv[i], &icmp_id));
+      log_warn("ignore obsolete icmp-id keyword");
     } else if (matches(tok, "port")) {
       if (++i >= argc)
         goto usage;
@@ -1176,7 +1173,6 @@ int cmd_server_add(int argc, char **argv) {
 
   user = (typeof(user)) {
     .address = client_addr,
-    .icmp_id = htons(icmp_id),
     .dport   = htons(port),
   };
 
@@ -1387,7 +1383,7 @@ static int print_user_info_cb(void *entry_ptr, void *user_data) {
     return 0;
   }
 
-  printf("  %s, Address: %s, Dport: %u, ICMP: %u", uidstr, ipstr, ntohs(u_info->value.dport), ntohs(u_info->value.icmp_id));
+  printf("  %s, Address: %s, Dport: %u", uidstr, ipstr, ntohs(u_info->value.dport));
   free(uidstr);
 
   if (u_info->value.xor_key_len)
@@ -1613,9 +1609,8 @@ static int dump_user_info_cb(void *entry_ptr, void *user_data) {
   printf("server-add "
          "%s "
          "addr %s "
-         "icmp-id %u "
          "port %u",
-         uidstr, ipstr, ntohs(u_info->value.icmp_id), ntohs(u_info->value.dport));
+         uidstr, ipstr, ntohs(u_info->value.dport));
   free(uidstr);
 
   if (u_info->value.xor_key_len) {

@@ -105,11 +105,8 @@ struct tutu_stats {
 /*
  * user_info: server 模式下，每个授权客户端的静态配置
  * - address: 客户端源地址，统一 IPv6（v4-mapped IPv4）
- * - icmp_id: 客户端最近一次使用的 ICMP Echo ID（网络字节序）。
- *            动态更新：ingress 时若发现新值，立即覆盖旧值。
- *            注意：多源端口并发时，该字段会被最后一次通信的 icmp_id
- *            覆盖，但这不影响正确性——真正区分多源端口的是 session_map
- *            的独立条目，user->icmp_id 仅用于 NAT 改写后的快速跟踪。
+ * - icmp_id: 兼容保留的配置字段（网络字节序）；数据面不再动态更新或依赖，
+ *            每个会话的 icmp_id 保存在 session_map 中。
  * - dport: 服务器上 tutuicmptunnel 使用的 UDP 端口（网络字节序）
  * - comment: 纯文本备注
  * - xor_key: 简单 XOR 混淆密钥（可选，长度为 xor_key_len）。

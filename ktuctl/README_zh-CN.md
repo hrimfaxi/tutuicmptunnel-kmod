@@ -57,7 +57,7 @@ ktuctl server [max-age SECS]
 > 服务器端添加客户端条目。
 
 ```text
-ktuctl server-add [OPTIONS] {uid UID | user USERNAME} address ADDR port PORT [icmp-id ID] [sport PORT] [xor KEY] [comment COMMENT]
+ktuctl server-add [OPTIONS] {uid UID | user USERNAME} address ADDR port PORT [xor KEY] [comment COMMENT]
 ```
 
 | 参数 | 默认值 | 说明 |
@@ -66,8 +66,6 @@ ktuctl server-add [OPTIONS] {uid UID | user USERNAME} address ADDR port PORT [ic
 | `user` | 无 | 用户名 |
 | `address` | 无 | 客户端源地址：`IPv4` / `IPv6` / 域名均可 |
 | `port` | 无 | 服务器的目的端口 |
-| `icmp-id` | `0` | 可选：客户端使用的 ICMP ID |
-| `sport` | `0` | 可选：客户端的 UDP 源端口 |
 | `xor` | 无 | 可选：XOR 混淆密钥（十六进制格式，如 `a1b2c3d4`） |
 | `comment` | 空字符串 | 可选：描述性注释，用于标识客户端身份 |
 
@@ -130,6 +128,9 @@ ktuctl client-add [OPTIONS] address ADDR port PORT {uid UID | user USERNAME} [xo
 | `-4` | 解析域名时仅使用 `IPv4` 地址 |
 | `-6` | 解析域名时仅使用 `IPv6` 地址 |
 | `-n` | 显示用户时仅使用 UID 数字而不是用户名 |
+
+> [!NOTE]
+> `icmp-id` 与 `sport` 是过时关键字（为兼容旧脚本保留），会被接受并忽略。
 
 > [!IMPORTANT]
 > 不允许存在 UID 和主机地址相同、但端口不同的客户端配置。如果确实需要同一台服务器提供两个以上端口的服务，请为每个端口分配一个单独的 UID。

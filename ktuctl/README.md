@@ -57,7 +57,7 @@ ktuctl server [max-age SECS]
 > Add a client entry on the server side.
 
 ```text
-ktuctl server-add [OPTIONS] {uid UID | user USERNAME} address ADDR port PORT [icmp-id ID] [sport PORT] [xor KEY] [comment COMMENT]
+ktuctl server-add [OPTIONS] {uid UID | user USERNAME} address ADDR port PORT [xor KEY] [comment COMMENT]
 ```
 
 | Parameter | Default | Description |
@@ -66,8 +66,6 @@ ktuctl server-add [OPTIONS] {uid UID | user USERNAME} address ADDR port PORT [ic
 | `user` | None | Username |
 | `address` | None | Client source address: `IPv4` / `IPv6` / domain name |
 | `port` | None | Server destination port |
-| `icmp-id` | `0` | Optional: ICMP ID used by the client |
-| `sport` | `0` | Optional: Client UDP source port |
 | `xor` | None | Optional: XOR obfuscation key (hex format, e.g., `a1b2c3d4`) |
 | `comment` | Empty string | Optional: Descriptive comment to identify the client |
 
@@ -130,6 +128,9 @@ Optional parameters:
 | `-4` | Use only `IPv4` addresses when resolving domain names |
 | `-6` | Use only `IPv6` addresses when resolving domain names |
 | `-n` | Display UID numbers instead of usernames |
+
+> [!NOTE]
+> `icmp-id` and `sport` are obsolete keywords kept for old scripts; they are accepted and ignored.
 
 > [!IMPORTANT]
 > Client configurations with the same UID and host address but different ports are not allowed. If you need the same server to provide service on two or more ports, assign a separate UID for each port.
