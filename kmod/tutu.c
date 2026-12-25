@@ -1194,7 +1194,13 @@ static unsigned int ingress_hook_func(void *priv, struct sk_buff *skb, const str
     }
 
     // 需要更新session_map：每个会话的 icmp_id 保存在 session_key 中，不依赖全局 user->icmp_id
-    try2_ok(update_session_map(user, uid, icmp_id, icmp_seq), "update session map: %ld\n", _ret);
+    int sess_err = update_session_map(user, uid, icmp_id, icmp_seq);
+    if (sess_err < 0) {
+      pr_debug("update session map failed: %d\n", sess_err);
+      atomic64_inc(&stat->packets_dropped);
+      err = NF_DROP;
+      goto err_cleanup;
+    }
     xor_key     = user->xor_key;
     xor_key_len = user->xor_key_len;
   } else {
