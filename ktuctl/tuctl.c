@@ -295,8 +295,9 @@ static int set_egress_peer_map(const struct egress_peer_key *key, const struct e
   return send_simple_cmd(TUTU_CMD_UPDATE_EGRESS, TUTU_ATTR_EGRESS, &egress, sizeof(egress), 0);
 }
 
-static int set_ingress_peer_map(const struct ingress_peer_key *key, const struct ingress_peer_value *value) {
-  struct tutu_ingress ingress = {.key = *key, .value = *value, .map_flags = TUTU_NOEXIST};
+static int set_ingress_peer_map(const struct ingress_peer_key *key, const struct ingress_peer_value *value,
+                                __u64 map_flags) {
+  struct tutu_ingress ingress = {.key = *key, .value = *value, .map_flags = map_flags};
   return send_simple_cmd(TUTU_CMD_UPDATE_INGRESS, TUTU_ATTR_INGRESS, &ingress, sizeof(ingress), 0);
 }
 
@@ -853,6 +854,7 @@ int cmd_client_add(int argc, char **argv) {
 
   struct tutu_egress  egress;
   struct tutu_ingress ingress;
+  struct tutu_ingress existing;
   struct in6_addr     in6;
 
   if (help)
@@ -952,16 +954,19 @@ int cmd_client_add(int argc, char **argv) {
   }
 
   /* 1. 尝试设置 (TUTU_NOEXIST) */
-  err = set_ingress_peer_map(&ingress.key, &ingress.value);
+  err = set_ingress_peer_map(&ingress.key, &ingress.value, TUTU_NOEXIST);
 
-  if (err < 0) { /* Netlink 封装函数出错返回 -1 */
+  if (err < 0) {
     if (err == -EEXIST) {
       /* Lookup 也失败了 (这种情况比较少见，可能是权限或并发删除) */
-      try2(lookup_ingress_peer_map(&ingress), _("lookup ingress failed: %s"), strerrno);
+      existing = ingress;
+      try2(lookup_ingress_peer_map(&existing), _("lookup ingress failed: %s"), strerrno);
 
       /* 3. 比较端口 (保持原逻辑) */
-      if (port == ntohs(ingress.value.port)) {
-        err = 0; /* 端口一致，视为成功 */
+      if (port == ntohs(existing.value.port)) {
+        /* 端口一致：同步更新 ingress 值（含 XOR key），避免与 egress 失配 */
+        try2(set_ingress_peer_map(&ingress.key, &ingress.value, TUTU_ANY), _("update ingress peer map: %s"), strerrno);
+        err = 0;
       } else {
         /* 端口冲突，报错 (保持原逻辑) */
         char ipstr[INET6_ADDRSTRLEN], *uidstr = NULL;
