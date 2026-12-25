@@ -600,11 +600,12 @@ static const struct genl_ops tutu_genl_ops[] = {
   {.cmd = TUTU_CMD_IFNAME_DEL, .doit = tutu_genl_ifname_del, TUTU_OPS_POLICY},
 };
 
+/* All maps/config are global, so keep the family restricted to init_net
+ * (netnsok defaults to false). */
 static struct genl_family tutu_genl_family = {.name    = TUTU_GENL_FAMILY_NAME,
                                               .version = TUTU_GENL_VERSION,
                                               .maxattr = TUTU_ATTR_MAX,
                                               .module  = THIS_MODULE,
-                                              .netnsok = true,
                                               .ops     = tutu_genl_ops,
                                               .n_ops   = ARRAY_SIZE(tutu_genl_ops),
                                               TUTU_FAM_POLICY};

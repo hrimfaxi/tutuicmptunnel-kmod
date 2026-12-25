@@ -59,6 +59,10 @@ echo 1 > /sys/module/tutuicmptunnel/parameters/force_sw_checksum
 
 因此，大到需要 IP 分片或 GSO 的 UDP 数据报（通常超过路径 MTU）不会走隧道，而是被静默丢弃。可通过 `ktuctl status debug` 的 `Packets:` 部分查看 `fragmented` 和 `GSO` 计数。请将隧道 UDP 数据报控制在路径 MTU 以内以避免丢弃。
 
+## Netlink 作用范围
+
+所有配置、map 和会话状态都是全局的（不按 network namespace 隔离）。因此 generic netlink 家族被限制在初始 network namespace 中；从其他 network namespace 发起的操作会被拒绝。
+
 ## 备注与建议
 
 > [!TIP]

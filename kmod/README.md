@@ -59,6 +59,10 @@ The tunnel rewrites UDP/ICMP headers in place and only handles non-fragmented, n
 
 As a result, UDP datagrams large enough to require IP fragmentation or GSO (typically larger than the path MTU) are not tunneled and are silently dropped. The counters are shown as `fragmented` and `GSO` in the `Packets:` section of `ktuctl status debug`. Keep tunneled datagrams within the path MTU to avoid these drops.
 
+## Netlink Scope
+
+All configuration, maps, and session state are global (not per network namespace). The generic netlink family is therefore restricted to the initial network namespace; operations from other network namespaces are rejected.
+
 ## Notes and Recommendations
 
 > [!TIP]
