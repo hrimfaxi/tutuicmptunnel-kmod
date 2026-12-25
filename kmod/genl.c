@@ -9,6 +9,7 @@
 
 #include <net/genetlink.h>
 
+#include "defs.h"
 #include "hashtab.h"
 #include "tutuicmptunnel.h"
 
@@ -513,40 +514,81 @@ static int tutu_genl_ifname_del(struct sk_buff *skb, struct genl_info *info) {
   return found ? ifset_reload_config() : -ENOENT;
 }
 
+struct tutu_ifname_dump_ctx {
+  size_t count;
+  size_t index;
+  char (*names)[IFNAMSIZ];
+};
+
+static void tutu_ifname_dump_ctx_free(struct netlink_callback *cb) {
+  struct tutu_ifname_dump_ctx *ctx = (void *) cb->args[0];
+
+  if (!ctx)
+    return;
+  kfree(ctx->names);
+  kfree(ctx);
+  cb->args[0] = 0;
+}
+
 static int tutu_genl_ifname_dump(struct sk_buff *skb, struct netlink_callback *cb) {
-  struct tutu_ifname_node *node;
-  int                      idx = 0, start_idx = (int) cb->args[0];
-  void                    *hdr;
+  struct tutu_ifname_dump_ctx *ctx = (void *) cb->args[0];
+  struct tutu_ifname_node     *node;
+  void                        *hdr;
+  size_t                       i;
+  int                          len    = 0;
+  int                          err    = 0;
+  bool                         locked = false;
 
   if (!tutu_user_allowed(cb->skb))
-    return -EPERM;
+    err_cleanup(-EPERM);
 
-  mutex_lock(&tutu_ifname_lock);
-  list_for_each_entry(node, &tutu_ifname_list, list) {
-    /* 跳过已经发送过的 */
-    if (idx < start_idx) {
-      idx++;
-      continue;
+  if (!ctx) {
+    ctx = try2_p_ret(kzalloc(sizeof(*ctx), GFP_KERNEL), -ENOMEM);
+    cb->args[0] = (unsigned long) ctx;
+
+    /* Take a consistent snapshot so concurrent add/remove cannot shift indices. */
+    mutex_lock(&tutu_ifname_lock);
+    locked = true;
+    list_for_each_entry(node, &tutu_ifname_list, list)
+      ctx->count++;
+    if (ctx->count) {
+      ctx->names = try2_p_ret(kcalloc(ctx->count, sizeof(*ctx->names), GFP_KERNEL), -ENOMEM);
+      i = 0;
+      list_for_each_entry(node, &tutu_ifname_list, list)
+        strscpy(ctx->names[i++], node->name, IFNAMSIZ);
     }
+    mutex_unlock(&tutu_ifname_lock);
+    locked = false;
+  }
 
-    /* 构造消息 */
+  while (ctx->index < ctx->count) {
     hdr = genlmsg_put(skb, NETLINK_CB(cb->skb).portid, cb->nlh->nlmsg_seq, &tutu_genl_family, NLM_F_MULTI, TUTU_CMD_IFNAME_GET);
     if (!hdr)
       break; // Buffer 满了
 
-    if (nla_put_string(skb, TUTU_ATTR_IFNAME_NAME, node->name)) {
+    if (nla_put_string(skb, TUTU_ATTR_IFNAME_NAME, ctx->names[ctx->index])) {
       genlmsg_cancel(skb, hdr);
       break; // Buffer 满了
     }
 
     genlmsg_end(skb, hdr);
-    idx++;
+    ctx->index++;
   }
 
-  mutex_unlock(&tutu_ifname_lock);
+  len = (int) skb->len;
 
-  cb->args[0] = idx; // 记录进度
-  return (int) skb->len;
+err_cleanup:
+  if (locked)
+    mutex_unlock(&tutu_ifname_lock);
+  /* Release the snapshot on error or when the dump is finished (len == 0). */
+  if (err < 0 || len == 0)
+    tutu_ifname_dump_ctx_free(cb);
+  return err < 0 ? err : len;
+}
+
+static int tutu_genl_ifname_done(struct netlink_callback *cb) {
+  tutu_ifname_dump_ctx_free(cb);
+  return 0;
 }
 
 /* ========== 操作表 ========== */
@@ -595,7 +637,7 @@ static const struct genl_ops tutu_genl_ops[] = {
   {.cmd = TUTU_CMD_UPDATE_USER_INFO, .doit = tutu_genl_update_user_info, TUTU_OPS_POLICY},
 
   /* Get/Dump */
-  {.cmd = TUTU_CMD_IFNAME_GET, .dumpit = tutu_genl_ifname_dump, TUTU_OPS_POLICY},
+  {.cmd = TUTU_CMD_IFNAME_GET, .dumpit = tutu_genl_ifname_dump, .done = tutu_genl_ifname_done, TUTU_OPS_POLICY},
   {.cmd = TUTU_CMD_IFNAME_ADD, .doit = tutu_genl_ifname_add, TUTU_OPS_POLICY},
   {.cmd = TUTU_CMD_IFNAME_DEL, .doit = tutu_genl_ifname_del, TUTU_OPS_POLICY},
 };
