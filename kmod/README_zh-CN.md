@@ -23,8 +23,8 @@ modprobe tutuicmptunnel force_sw_checksum=1 allowed_uid=1000
 | 参数 | 说明 | 默认值 |
 | ---- | ---- | ------ |
 | `force_sw_checksum` | 强制使用软件方式计算校验和。部分虚拟化/云环境（如某些阿里云实例、QEMU 的 e1000e 网卡）下硬件校验和不可用或不可靠，需设为 `1` 才能发出正确的校验和。 | `0`（关闭） |
-| `allowed_uid` | 允许修改 `tutuicmptunnel-kmod` 配置的用户 UID。`< 0` 表示不启用。 | `-1` |
-| `allowed_gid` | 允许修改 `tutuicmptunnel-kmod` 配置的组 GID。`< 0` 表示不启用。 | `-1` |
+| `allowed_uid` | 允许读取或修改 `tutuicmptunnel-kmod` 配置的用户 UID。`< 0` 表示不启用。 | `-1` |
+| `allowed_gid` | 允许读取或修改 `tutuicmptunnel-kmod` 配置的组 GID。`< 0` 表示不启用。 | `-1` |
 
 ### 加载时参数（仅在模块加载时生效）
 

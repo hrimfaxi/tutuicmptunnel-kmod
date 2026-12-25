@@ -6,7 +6,7 @@
 
 `ktuctl` is the userspace controller for `tutuicmptunnel-kmod`. It does not need to stay resident in memory — it exits immediately after configuration; from that point on, the kernel module running in memory provides the service independently.
 
-`ktuctl` controls `tutuicmptunnel-kmod` through the character device file `/dev/tutuicmptunnel`. The device file permissions default to `0700` and can be adjusted via the `dev_mode` module parameter of `tutuicmptunnel.ko`.
+`ktuctl` controls `tutuicmptunnel-kmod` through the Generic Netlink family `tutuicmptunnel`. Reading configuration/status and changing configuration require `CAP_NET_ADMIN` (usually root) or a UID/GID allowed via the module's `allowed_uid` / `allowed_gid` parameters (see [kmod/README.md](../kmod/README.md)).
 
 ## Quick Start
 
@@ -38,7 +38,7 @@ UDP data sent by the client to destination address `198.51.100.7` on destination
 
 ## Subcommand Reference
 
-All subcommands must be run as `root`. Keywords are case-insensitive and can be abbreviated (e.g., `addr` instead of `address`).
+Commands that read or modify configuration (including `status` and `dump`) must be run with `root` / `CAP_NET_ADMIN` (unless allowed via `allowed_uid` / `allowed_gid`); only `version` and `help` work without it. Keywords are case-insensitive; only `addr` is accepted as an alias for `address` (other keywords cannot be abbreviated).
 
 ### `server`
 

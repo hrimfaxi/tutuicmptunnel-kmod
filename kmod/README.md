@@ -23,8 +23,8 @@ modprobe tutuicmptunnel force_sw_checksum=1 allowed_uid=1000
 | Parameter | Description | Default |
 | ---- | ---- | ------ |
 | `force_sw_checksum` | Force software checksum calculation. In some virtualization/cloud environments (e.g., certain Alibaba Cloud instances, QEMU's e1000e NIC), hardware checksum is unavailable or unreliable, and this must be set to `1` to send correct checksums. | `0` (disabled) |
-| `allowed_uid` | UID of the user allowed to modify `tutuicmptunnel-kmod` configuration. `< 0` means disabled. | `-1` |
-| `allowed_gid` | GID of the group allowed to modify `tutuicmptunnel-kmod` configuration. `< 0` means disabled. | `-1` |
+| `allowed_uid` | UID of the user allowed to read or modify `tutuicmptunnel-kmod` configuration. `< 0` means disabled. | `-1` |
+| `allowed_gid` | GID of the group allowed to read or modify `tutuicmptunnel-kmod` configuration. `< 0` means disabled. | `-1` |
 
 ### Load-Time Parameters (Only Effective at Module Load)
 

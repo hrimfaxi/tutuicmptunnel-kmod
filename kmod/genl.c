@@ -25,7 +25,7 @@ MODULE_PARM_DESC(allowed_gid, "Extra allowed egid (int, -1 to disable)");
 extern struct list_head tutu_ifname_list;
 extern struct mutex     tutu_ifname_lock;
 
-static bool tutu_user_allowed(const struct sk_buff *skb, const struct genl_info *info) {
+static bool tutu_user_allowed(const struct sk_buff *skb) {
   const struct scm_creds *creds;
   kuid_t                  uid;
   kgid_t                  gid;
@@ -135,6 +135,10 @@ static int tutu_genl_clr_stats(struct sk_buff *skb, struct genl_info *info);
     void              *hdr;                                                                                                    \
     int                err = 0;                                                                                                \
                                                                                                                                \
+    if (!tutu_user_allowed(skb)) {                                                                                             \
+      NL_SET_ERR_MSG(info->extack, "permission denied for this command");                                                      \
+      return -EPERM;                                                                                                           \
+    }                                                                                                                          \
     if (!info->attrs[_attr])                                                                                                   \
       return -EINVAL;                                                                                                          \
     if (nla_len(info->attrs[_attr]) != sizeof(entry))                                                                          \
@@ -188,6 +192,9 @@ static int tutu_genl_clr_stats(struct sk_buff *skb, struct genl_info *info);
     _value_type                 *val;                                                                                          \
     void                        *hdr;                                                                                          \
     int                          err;                                                                                          \
+                                                                                                                               \
+    if (!tutu_user_allowed(cb->skb))                                                                                           \
+      return -EPERM;                                                                                                           \
                                                                                                                                \
     /* 第一次调用分配上下文 */                                                                                                 \
     if (!ctx) {                                                                                                                \
@@ -264,7 +271,7 @@ static int tutu_genl_clr_stats(struct sk_buff *skb, struct genl_info *info);
     struct tutu_##_dir entry;                                                                                                  \
     int                err;                                                                                                    \
                                                                                                                                \
-    if (!tutu_user_allowed(skb, info)) {                                                                                       \
+    if (!tutu_user_allowed(skb)) {                                                                                       \
       NL_SET_ERR_MSG(info->extack, "permission denied for this command");                                                      \
       return -EPERM;                                                                                                           \
     }                                                                                                                          \
@@ -285,7 +292,7 @@ static int tutu_genl_clr_stats(struct sk_buff *skb, struct genl_info *info);
     struct tutu_##_dir entry;                                                                                                  \
     int                err;                                                                                                    \
                                                                                                                                \
-    if (!tutu_user_allowed(skb, info)) {                                                                                       \
+    if (!tutu_user_allowed(skb)) {                                                                                       \
       NL_SET_ERR_MSG(info->extack, "permission denied for this command");                                                      \
       return -EPERM;                                                                                                           \
     }                                                                                                                          \
@@ -328,6 +335,11 @@ static int tutu_genl_get_config(struct sk_buff *skb, struct genl_info *info) {
   struct tutu_config cfg = {};
   int                err;
 
+  if (!tutu_user_allowed(skb)) {
+    NL_SET_ERR_MSG(info->extack, "permission denied for this command");
+    return -EPERM;
+  }
+
   err = tutu_export_config(&cfg);
   if (err)
     return err;
@@ -356,7 +368,7 @@ static int tutu_genl_get_config(struct sk_buff *skb, struct genl_info *info) {
 static int tutu_genl_set_config(struct sk_buff *skb, struct genl_info *info) {
   struct tutu_config cfg;
 
-  if (!tutu_user_allowed(skb, info)) {
+  if (!tutu_user_allowed(skb)) {
     NL_SET_ERR_MSG(info->extack, "permission denied for this command");
     return -EPERM;
   }
@@ -377,6 +389,11 @@ static int tutu_genl_get_stats(struct sk_buff *skb, struct genl_info *info) {
   void             *hdr;
   struct tutu_stats st = {};
   int               err;
+
+  if (!tutu_user_allowed(skb)) {
+    NL_SET_ERR_MSG(info->extack, "permission denied for this command");
+    return -EPERM;
+  }
 
   err = tutu_export_stats(&st);
   if (err)
@@ -404,7 +421,7 @@ static int tutu_genl_get_stats(struct sk_buff *skb, struct genl_info *info) {
 }
 
 static int tutu_genl_clr_stats(struct sk_buff *skb, struct genl_info *info) {
-  if (!tutu_user_allowed(skb, info)) {
+  if (!tutu_user_allowed(skb)) {
     NL_SET_ERR_MSG(info->extack, "permission denied for this command");
     return -EPERM;
   }
@@ -427,7 +444,7 @@ static int tutu_genl_ifname_add(struct sk_buff *skb, struct genl_info *info) {
   char                    *name;
   int                      err;
 
-  if (!tutu_user_allowed(skb, info)) {
+  if (!tutu_user_allowed(skb)) {
     NL_SET_ERR_MSG(info->extack, "permission denied for this command");
     return -EPERM;
   }
@@ -472,7 +489,7 @@ static int tutu_genl_ifname_del(struct sk_buff *skb, struct genl_info *info) {
   char                    *name;
   bool                     found = false;
 
-  if (!tutu_user_allowed(skb, info)) {
+  if (!tutu_user_allowed(skb)) {
     NL_SET_ERR_MSG(info->extack, "permission denied for this command");
     return -EPERM;
   }
@@ -500,6 +517,9 @@ static int tutu_genl_ifname_dump(struct sk_buff *skb, struct netlink_callback *c
   struct tutu_ifname_node *node;
   int                      idx = 0, start_idx = (int) cb->args[0];
   void                    *hdr;
+
+  if (!tutu_user_allowed(cb->skb))
+    return -EPERM;
 
   mutex_lock(&tutu_ifname_lock);
   list_for_each_entry(node, &tutu_ifname_list, list) {

@@ -6,7 +6,7 @@
 
 `ktuctl` 是 `tutuicmptunnel-kmod` 的用户层控制器。它不需要驻留内存，配置完成后立即退出；此后由驻扎在内存中的内核模块独立提供服务。
 
-`ktuctl` 通过字符设备文件 `/dev/tutuicmptunnel` 控制 `tutuicmptunnel-kmod`。设备文件默认权限为 `0700`，可通过 `tutuicmptunnel.ko` 的 `dev_mode` 模块参数调整。
+`ktuctl` 通过 Generic Netlink 家族 `tutuicmptunnel` 控制 `tutuicmptunnel-kmod`。读取配置/状态和修改配置都需要 `CAP_NET_ADMIN`（通常为 root）权限，或使用模块参数 `allowed_uid` / `allowed_gid` 放行的 UID/GID（详见 [kmod/README_zh-CN.md](../kmod/README_zh-CN.md)）。
 
 ## 快速上手
 
@@ -38,7 +38,7 @@ sudo ktuctl client-add address 198.51.100.7 port 51820 uid 42
 
 ## 子命令参考
 
-所有子命令均需以 `root` 执行。关键词不区分大小写，可简写（如 `addr` 代替 `address`）。
+读取或修改配置的子命令（包括 `status`、`dump`）需要 `root` / `CAP_NET_ADMIN` 权限（除非已通过 `allowed_uid` / `allowed_gid` 放行）；只有 `version`、`help` 无需该权限。关键词不区分大小写；只有 `addr` 可作为 `address` 的别名，其他关键词不支持缩写。
 
 ### `server`
 
