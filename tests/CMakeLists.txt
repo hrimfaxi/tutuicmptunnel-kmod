@@ -51,6 +51,9 @@ if(TARGET ktuctl)
   set_tests_properties(reaper_removed PROPERTIES WILL_FAIL TRUE)
   add_test(NAME script_nested
     COMMAND bash ${CMAKE_SOURCE_DIR}/tests/test_script_nested.sh $<TARGET_FILE:ktuctl>)
+
+  add_test(NAME script_parser
+    COMMAND bash ${CMAKE_SOURCE_DIR}/tests/test_script_parser.sh $<TARGET_FILE:ktuctl>)
   add_test(NAME ktuctl_ui
     COMMAND bash ${CMAKE_SOURCE_DIR}/tests/test_ktuctl_ui.sh $<TARGET_FILE:ktuctl>)
 
