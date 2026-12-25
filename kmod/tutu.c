@@ -1397,10 +1397,11 @@ int tutu_set_config(const struct tutu_config *in) {
   if (!in)
     return -EINVAL;
 
-  if (in->session_max_age == 0)
+  if (in->is_server != 0 && in->is_server != 1)
     return -EINVAL;
 
-  if (in->is_server != 0 && in->is_server != 1)
+  /* session_max_age 只在 server 模式用于会话老化；client 模式允许为 0 */
+  if (in->is_server && in->session_max_age == 0)
     return -EINVAL;
 
   new_cfg = kzalloc(sizeof(*new_cfg), GFP_KERNEL);
