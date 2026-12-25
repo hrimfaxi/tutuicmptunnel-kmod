@@ -20,6 +20,7 @@
 #include <linux/uaccess.h>
 #include <linux/udp.h>
 #include <net/checksum.h>
+#include <net/ip.h>
 #include <net/ip6_checksum.h>
 
 #if __has_include(<asm/unaligned.h>)
@@ -247,6 +248,10 @@ static __always_inline __wsum icmpv6_pseudoheader_sum(struct ipv6hdr *ip6h, u32 
 // 结果为大端
 static __always_inline __wsum udp_header_sum(struct udphdr *udp) {
   return udp->source + udp->dest + udp->len;
+}
+
+static __always_inline bool ipv4_is_nonfirst_fragment(const struct iphdr *iph) {
+  return (ntohs(iph->frag_off) & 0x1FFF) != 0; /* fragment offset > 0: no L4 header */
 }
 
 static void ipv6_copy(struct in6_addr *dst, const struct in6_addr *src) {
@@ -743,6 +748,12 @@ static unsigned int egress_hook_func(void *priv, struct sk_buff *skb, const stru
 
   (void) icmp;
 
+  /* 非首片 IPv4 分片不含 L4 头，不能把载荷当端口解析；原样放行。 */
+  if (ipv4 && ipv4_is_nonfirst_fragment(ipv4)) {
+    err = NF_ACCEPT;
+    goto err_cleanup;
+  }
+
   // 非法的udp长度
   if (ntohs(udp->len) < sizeof(*udp)) {
     err = NF_ACCEPT;
@@ -797,6 +808,13 @@ static unsigned int egress_hook_func(void *priv, struct sk_buff *skb, const stru
       goto err_cleanup;
     }
 
+    if (ipv4 && ip_is_fragment(ipv4)) {
+      pr_debug("drop fragmented UDP reply packet\n");
+      atomic64_inc(&stat->fragmented);
+      err = NF_DROP;
+      goto err_cleanup;
+    }
+
     uid      = value_ptr->uid;
     icmp_seq = value_ptr->client_sport;
     try2_ok(check_age(cfg, &lookup_key, value_ptr), "check age: %ld\n", _ret);
@@ -842,15 +860,12 @@ static unsigned int egress_hook_func(void *priv, struct sk_buff *skb, const stru
       }
     }
 
-    if (ipv4) {
-      // 如果UDP包为分片（包括第一个包或后续包），无法重写后续包没有的UDP头部，直接丢包
-      if ((ntohs(ipv4->frag_off) & 0x1FFF) != 0 || (ntohs(ipv4->frag_off) & 0x2000) != 0) {
-        // 检查分片偏移和MF标志，只要有分片相关标志就丢弃
-        pr_debug("drop fragmented UDP packet\n");
-        atomic64_inc(&stat->fragmented);
-        err = NF_DROP;
-        goto err_cleanup;
-      }
+    if (ipv4 && ip_is_fragment(ipv4)) {
+      /* 后续分片没有 UDP 头，无法安全改写，直接丢弃 */
+      pr_debug("drop fragmented UDP packet\n");
+      atomic64_inc(&stat->fragmented);
+      err = NF_DROP;
+      goto err_cleanup;
     }
 
     uid = peer_value->uid;
@@ -929,8 +944,10 @@ static unsigned int egress_hook_func(void *priv, struct sk_buff *skb, const stru
     .checksum = 0,
   };
 
-  if (!old_udp.check) {
-    pr_debug("udp must has checksum\n");
+  /* IPv4 UDP checksum 0 means "no checksum" and is legal (RFC 768);
+   * IPv6 UDP requires a nonzero checksum. */
+  if (!old_udp.check && ipv6) {
+    pr_debug("IPv6 UDP checksum must be present\n");
     atomic64_inc(&stat->packets_dropped);
     err = NF_DROP;
     goto err_cleanup;
@@ -1077,7 +1094,7 @@ static unsigned int ingress_hook_func(void *priv, struct sk_buff *skb, const str
   pr_debug("parse headers: ip_type: %d, l2_len: %d, ip_hdr_len: %d, ip_proto: %d, ip_proto_offset: %d, ip_end: %d\n", ip_type,
           l2_len, ip_hdr_len, ip_proto, ip_proto_offset, ip_end);
 #endif
-  try2_ok((ip_proto == IPPROTO_ICMP || ip_proto == IPPROTO_ICMPV6) ? 0 : -1);
+  try2_ok(((ip_type == 4 && ip_proto == IPPROTO_ICMP) || (ip_type == 6 && ip_proto == IPPROTO_ICMPV6)) ? 0 : -1);
   // 重新pull 整个以太网+ip头部+icmp/icmp6头部
   try2_ok(pskb_may_pull(skb, ip_end + sizeof(struct icmphdr)) ? 0 : -1, "pull data failed: %ld\n", _ret);
   _Static_assert(sizeof(struct icmphdr) == sizeof(struct icmp6hdr), "ICMP and ICMPv6 header sizes must match");
@@ -1090,6 +1107,12 @@ static unsigned int ingress_hook_func(void *priv, struct sk_buff *skb, const str
   RESTORE_SKB_POINTERS();
 
   (void) udp;
+
+  /* 非首片 IPv4 分片不含 ICMP 头，不能把载荷当头部解析；原样放行。 */
+  if (ipv4 && ipv4_is_nonfirst_fragment(ipv4)) {
+    err = NF_ACCEPT;
+    goto err_cleanup;
+  }
 
   {
     // 至少应该有l3头部长度再加上icmp头部
@@ -1153,6 +1176,13 @@ static unsigned int ingress_hook_func(void *priv, struct sk_buff *skb, const str
       try2_ok(!ipv6_addr_cmp(&user->address, &ipv6->saddr) ? 0 : -1, "unrelated client ipv6 address\n");
     }
 
+    if (ipv4 && ip_is_fragment(ipv4)) {
+      pr_debug("drop fragmented ICMP request packet\n");
+      atomic64_inc(&stat->fragmented);
+      err = NF_DROP;
+      goto err_cleanup;
+    }
+
     // 优化：只有发生变化才需要更新user_map
     // icmp_id：客户端更新了icmp_id，此时需要更新
     if (user->icmp_id != icmp_id) {
@@ -1201,6 +1231,12 @@ static unsigned int ingress_hook_func(void *priv, struct sk_buff *skb, const str
 
     struct ingress_peer_value *peer_value = try2_p_ok(tutu_map_lookup_elem(ingress_peer_map, &peer_key),
                                                       "ingress client: unrelated packet\n");
+    if (ipv4 && ip_is_fragment(ipv4)) {
+      pr_debug("drop fragmented ICMP reply packet\n");
+      atomic64_inc(&stat->fragmented);
+      err = NF_DROP;
+      goto err_cleanup;
+    }
     udp_src                               = peer_value->port;
     udp_dst                               = icmp_seq; // Use ICMP sequence as destination port
     xor_key                               = peer_value->xor_key;
@@ -1328,6 +1364,13 @@ static unsigned int ingress_hook_func(void *priv, struct sk_buff *skb, const str
   }
 
   RESTORE_SKB_POINTERS();
+
+  /* Checksum was recomputed for the new UDP header; clear any incoming
+   * ICMP partial/complete checksum state so the local UDP stack validates
+   * the rebuilt packet from scratch. */
+  skb->ip_summed  = CHECKSUM_NONE;
+  skb->csum_valid = 0;
+  skb->csum       = 0;
 
   {
     pr_debug("  Rebuilt UDP: %pI6:%5u -> %pI6:%5u, length: %u\n", &saddr, ntohs(udp_src), &daddr, ntohs(udp_dst), payload_len);
