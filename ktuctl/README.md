@@ -36,6 +36,9 @@ sudo ktuctl client-add address 198.51.100.7 port 51820 uid 42
 
 UDP data sent by the client to destination address `198.51.100.7` on destination port `51820` will be encapsulated as ICMP packets; ICMP Reply packets from `198.51.100.7` with `ICMP code` 42 will be converted back to UDP packets by the client.
 
+> [!WARNING]
+> Do not use `UID 0`. Ordinary ICMP Echo Reply packets use `code` 0, so a UID-0 client also matches normal ping replies from the server. Use a UID in the range `1 ~ 255` instead.
+
 ## Subcommand Reference
 
 Commands that read or modify configuration (including `status` and `dump`) must be run with `root` / `CAP_NET_ADMIN` (unless allowed via `allowed_uid` / `allowed_gid`); only `version` and `help` work without it. Keywords are case-insensitive; only `addr` is accepted as an alias for `address` (other keywords cannot be abbreviated).

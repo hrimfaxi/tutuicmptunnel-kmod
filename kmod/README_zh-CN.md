@@ -37,6 +37,9 @@ modprobe tutuicmptunnel force_sw_checksum=1 allowed_uid=1000
 > [!NOTE]
 > 只有 `force_sw_checksum`、`allowed_uid`、`allowed_gid` 支持运行时动态调整；其余参数在模块加载后无法修改，需重新加载模块才能变更。
 
+> [!WARNING]
+> 不要使用 `UID 0`。普通 ICMP Echo Reply 的 `code` 为 `0`，UID 0 会让客户端把发往服务器的普通 ping 回复也识别为隧道回包。请使用 `1 ~ 255` 范围内的 UID。
+
 ## 运行时调整示例
 
 通过 sysfs 接口直接修改运行时参数：

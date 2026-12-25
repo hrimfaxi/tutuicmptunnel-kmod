@@ -36,6 +36,9 @@ sudo ktuctl client-add address 198.51.100.7 port 51820 uid 42
 
 客户端发往目的地址 `198.51.100.7`、目的端口 `51820` 的 UDP 数据将被封装为 ICMP 包；来自 `198.51.100.7`、`ICMP code` 为 42 的 ICMP Reply 包，将被客户端转换回 UDP 包。
 
+> [!WARNING]
+> 不要使用 `UID 0`。普通 ICMP Echo Reply 的 `code` 为 `0`，UID 0 会让客户端把发往服务器的普通 ping 回复也识别为隧道回包。请使用 `1 ~ 255` 范围内的 UID。
+
 ## 子命令参考
 
 读取或修改配置的子命令（包括 `status`、`dump`）需要 `root` / `CAP_NET_ADMIN` 权限（除非已通过 `allowed_uid` / `allowed_gid` 放行）；只有 `version`、`help` 无需该权限。关键词不区分大小写；只有 `addr` 可作为 `address` 的别名，其他关键词不支持缩写。

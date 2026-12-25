@@ -37,6 +37,9 @@ modprobe tutuicmptunnel force_sw_checksum=1 allowed_uid=1000
 > [!NOTE]
 > Only `force_sw_checksum`, `allowed_uid`, and `allowed_gid` support dynamic runtime adjustment; the remaining parameters cannot be modified after the module is loaded and require reloading the module to change.
 
+> [!WARNING]
+> Do not use `UID 0`. Ordinary ICMP Echo Reply packets use `code` 0, so a UID-0 client also matches normal ping replies from the server. Use a UID in the range `1 ~ 255` instead.
+
 ## Runtime Adjustment Example
 
 Modify runtime parameters directly via the sysfs interface:
