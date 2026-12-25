@@ -170,17 +170,6 @@ Optional parameters:
 | ---- | ---- |
 | `-n` | Display UID numbers instead of usernames |
 
-### `reaper`
-
-> Server only: clean up expired NAT sessions.
-
-```text
-ktuctl reaper
-```
-
-> [!WARNING]
-> This command is deprecated: `tutuicmptunnel-kmod` automatically cleans up expired NAT sessions.
-
 ### `script`
 
 > Batch mode: read multiple commands from a file or `-` (standard input).

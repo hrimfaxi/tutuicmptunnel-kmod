@@ -16,7 +16,6 @@
 #include <linux/genetlink.h>
 
 #include "netlink_util.h"
-#include "list.h"
 #include "log.h"
 #include "resolve.h"
 #include "try.h"
@@ -42,7 +41,6 @@ int cmd_client_add(int argc, char **argv);
 int cmd_client_del(int argc, char **argv);
 int cmd_server_add(int argc, char **argv);
 int cmd_server_del(int argc, char **argv);
-int cmd_reaper(int argc, char **argv);
 int cmd_status(int argc, char **argv);
 int cmd_dump(int argc, char **argv);
 int cmd_script(int argc, char **argv);
@@ -1725,7 +1723,6 @@ err_cleanup:
   return err;
 }
 
-#define CMD_REAPER_SUMMARY "Cleanup stale NAT sessions"
 #define CMD_SCRIPT_SUMMARY "Execute a batch of commands from a file or standard input"
 
 // clang-format off
@@ -1738,7 +1735,6 @@ static subcommand_t subcommands[] = {
   { "client-del", cmd_client_del, CMD_CLIENT_DEL_SUMMARY, },
   { "server-add", cmd_server_add, CMD_SERVER_ADD_SUMMARY, },
   { "server-del", cmd_server_del, CMD_SERVER_DEL_SUMMARY, },
-  { "reaper", cmd_reaper, CMD_REAPER_SUMMARY, },
   { "status", cmd_status, CMD_STATUS_SUMMARY, },
   { "version", cmd_version, "Show program version", },
   { "dump", cmd_dump, CMD_DUMP_SUMMARY, },
@@ -1837,157 +1833,6 @@ err_cleanup:
     fclose(fp);
   }
 
-  return err;
-}
-
-static __u64 get_monotonic_seconds(void) {
-  struct timespec ts;
-  clock_gettime(CLOCK_MONOTONIC, &ts);
-  return (__u64) ts.tv_sec;
-}
-
-static int print_reaper_usage(int argc, char *argv[]) {
-  (void) argc;
-
-  fprintf(stderr,
-          "Usage: %s %s [OPTIONS]\n\n"
-
-          "  " CMD_REAPER_SUMMARY ".\n\n"
-          "%s\n",
-          STR(PROG_NAME), argv[0],
-#ifdef DISABLE_BPF_TIMER
-          ""
-#else
-          "  This command is OBSOLETE. Server no longer needs it."
-#endif
-  );
-  return 0;
-}
-
-static int delete_session_map(const struct session_key *key) {
-  /* 构造一个包含 Key 的完整结构体 */
-  struct tutu_session sess = {
-    .key = *key,
-  };
-  /* 发送 DELETE_SESSION 命令 */
-  return send_simple_cmd(TUTU_CMD_DELETE_SESSION, TUTU_ATTR_SESSION, &sess, sizeof(sess), 0);
-}
-
-/* 用于暂存待删除 Session Key 的节点 */
-struct reap_node {
-  struct session_key key;
-  struct list_head   list; /* 内核风格链表锚点 */
-};
-
-/* 上下文结构体 */
-struct reap_ctx {
-  __u64            now;
-  __u32            max_age;
-  struct list_head reap_list; /* 链表头 */
-  int              count;
-};
-
-/* 回调函数：检查并清理过期会话 */
-static int reap_session_cb(void *entry_ptr, void *user_data) {
-  struct tutu_session *sess = entry_ptr;
-  struct reap_ctx     *ctx  = user_data;
-  __u64                age  = sess->value.age;
-
-  /* 检查是否过期 */
-  if (!age || (ctx->now - age > ctx->max_age)) {
-    char              ipstr[INET6_ADDRSTRLEN];
-    struct in6_addr   in6    = sess->key.address;
-    char             *uidstr = NULL;
-    struct reap_node *node;
-
-    /* 打印日志 */
-    if (ipv6_ntop(ipstr, &in6) < 0)
-      return 0;
-    uid2string(sess->value.uid, &uidstr, 0);
-
-    printf("Reaping old entry: Address: %s, DPort: %u, SPort: %u, %s, Age: %llu\n", ipstr, ntohs(sess->key.dport),
-           ntohs(sess->key.sport), uidstr ? uidstr : "?", (unsigned long long) age);
-
-    free(uidstr);
-
-    /* 分配节点并加入链表 */
-    node = malloc(sizeof(*node));
-    if (node) {
-      memcpy(&node->key, &sess->key, sizeof(node->key));
-      INIT_LIST_HEAD(&node->list);
-      /* 加入 ctx 链表尾部 */
-      list_add_tail(&node->list, &ctx->reap_list);
-      ctx->count++;
-    } else {
-      log_error("malloc failed during reap");
-    }
-  }
-
-  return 0; /* 继续遍历，确保 Socket 排空 */
-}
-
-int cmd_reaper(int argc, char **argv) {
-  struct tutu_config cfg = {};
-
-  if (help) {
-    return print_reaper_usage(argc, argv), -EINVAL;
-  }
-
-#ifndef DISABLE_BPF_TIMER
-  log_warn("This command is OBSOLETE. Server no longer needs it.");
-#endif
-
-  int   err = 0;
-  __u64 now = get_monotonic_seconds();
-
-  struct reap_ctx ctx = {
-    .now = now,
-  };
-
-  /* 立即初始化链表头 */
-  INIT_LIST_HEAD(&ctx.reap_list);
-
-  try2(init_tutuicmptunnel(), _("open tutuicmptunnel device: %s"), strerrno);
-  try2(get_config_map(&cfg), _("netlink get tutu config: %s"), strerrno);
-  log_info("max allowed age: %u", cfg.session_max_age);
-
-  /* 获取配置成功后，更新 max_age */
-  ctx.max_age = cfg.session_max_age;
-
-  /* 1. 第一阶段：Dump 并收集 (Mark) */
-  if (foreach_session(reap_session_cb, &ctx) < 0) {
-    log_error("dump sessions failed: %s", strerrno);
-  }
-
-  /* 2. 第二阶段：遍历链表并删除 (Sweep) */
-  if (ctx.count > 0) {
-    log_info("Found %d expired sessions, deleting...", ctx.count);
-
-    struct reap_node *node, *tmp;
-
-    /* 使用 safe 版本，因为我们在循环里 free(node) */
-    list_for_each_entry_safe(node, tmp, &ctx.reap_list, list) {
-      /* 发起删除请求 */
-      if (delete_session_map(&node->key) < 0) {
-        log_warn("failed to delete session: %s", strerrno);
-      }
-
-      /* 从链表中摘除并释放内存 */
-      list_del(&node->list);
-      free(node);
-    }
-  }
-
-  err = 0;
-err_cleanup:
-  /* 如果中间出错 goto 这里的处理：防止内存泄漏 */
-  if (!list_empty(&ctx.reap_list)) {
-    struct reap_node *node, *tmp;
-    list_for_each_entry_safe(node, tmp, &ctx.reap_list, list) {
-      list_del(&node->list);
-      free(node);
-    }
-  }
   return err;
 }
 

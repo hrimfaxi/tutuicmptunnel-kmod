@@ -6,6 +6,10 @@ target_link_libraries(test_mnl_error PRIVATE ${LIBMNL_LIBRARIES})
 add_test(NAME mnl_error COMMAND test_mnl_error)
 
 if(TARGET ktuctl)
+  add_test(NAME help_no_reaper COMMAND $<TARGET_FILE:ktuctl> help)
+  set_tests_properties(help_no_reaper PROPERTIES FAIL_REGULAR_EXPRESSION "reaper")
+  add_test(NAME reaper_removed COMMAND $<TARGET_FILE:ktuctl> reaper)
+  set_tests_properties(reaper_removed PROPERTIES WILL_FAIL TRUE)
   add_test(NAME script_nested
     COMMAND bash ${CMAKE_SOURCE_DIR}/tests/test_script_nested.sh $<TARGET_FILE:ktuctl>)
   set(uid_map_lexer_c  ${CMAKE_BINARY_DIR}/ktuctl/uid_map_lexer.c)

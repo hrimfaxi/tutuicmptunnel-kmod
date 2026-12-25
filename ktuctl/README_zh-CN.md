@@ -170,17 +170,6 @@ ktuctl status [OPTIONS] [debug]
 | ---- | ---- |
 | `-n` | 显示用户时仅使用 UID 数字而不是用户名 |
 
-### `reaper`
-
-> 服务器专用：清理过期的 NAT 会话。
-
-```text
-ktuctl reaper
-```
-
-> [!WARNING]
-> 本命令已过时：`tutuicmptunnel-kmod` 会自动清理过期 NAT 会话。
-
 ### `script`
 
 > 批处理模式：从文件或 `-`（标准输入）读取多条命令。
