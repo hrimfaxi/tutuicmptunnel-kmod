@@ -1,0 +1,25 @@
+find_package(PkgConfig REQUIRED)
+pkg_check_modules(LIBMNL REQUIRED libmnl)
+add_executable(test_mnl_error test_mnl_error.c)
+target_include_directories(test_mnl_error PRIVATE ${CMAKE_SOURCE_DIR}/ktuctl ${CMAKE_SOURCE_DIR}/common ${LIBMNL_INCLUDE_DIRS})
+target_link_libraries(test_mnl_error PRIVATE ${LIBMNL_LIBRARIES})
+add_test(NAME mnl_error COMMAND test_mnl_error)
+
+if(TARGET ktuctl)
+  add_test(NAME script_nested
+    COMMAND bash ${CMAKE_SOURCE_DIR}/tests/test_script_nested.sh $<TARGET_FILE:ktuctl>)
+  set(uid_map_lexer_c  ${CMAKE_BINARY_DIR}/ktuctl/uid_map_lexer.c)
+  set(uid_map_parser_c ${CMAKE_BINARY_DIR}/ktuctl/uid_map_parser.c)
+  set_source_files_properties(${uid_map_lexer_c} ${uid_map_parser_c} PROPERTIES GENERATED TRUE)
+  add_executable(test_uid_map test_uid_map.c
+    ${CMAKE_SOURCE_DIR}/ktuctl/uid_map.c
+    ${uid_map_lexer_c}
+    ${uid_map_parser_c})
+  target_include_directories(test_uid_map PRIVATE
+    ${CMAKE_SOURCE_DIR}/ktuctl ${CMAKE_SOURCE_DIR}/common ${CMAKE_BINARY_DIR}/ktuctl)
+  target_link_libraries(test_uid_map PRIVATE common)
+  add_dependencies(test_uid_map ktuctl)
+  add_test(NAME uid_map COMMAND test_uid_map)
+endif()
+
+# vim: set sw=2 ts=2 expandtab:

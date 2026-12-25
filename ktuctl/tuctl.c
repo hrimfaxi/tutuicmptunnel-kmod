@@ -15,6 +15,7 @@
 #include <libmnl/libmnl.h>
 #include <linux/genetlink.h>
 
+#include "netlink_util.h"
 #include "list.h"
 #include "log.h"
 #include "resolve.h"
@@ -99,7 +100,7 @@ static int get_family_id_internal(struct mnl_socket *nl, const char *family_name
 
   try2_e(mnl_socket_sendto(nl, nlh, nlh->nlmsg_len));
   err = try2_e(mnl_socket_recvfrom(nl, buf, sizeof(buf)));
-  try2(mnl_cb_run(buf, err, 0, mnl_socket_get_portid(nl), ctrl_cb, &id));
+  try2(mnl_cb_run_errno(buf, err, 0, mnl_socket_get_portid(nl), ctrl_cb, &id));
   *family_id = id;
   err        = 0;
 
@@ -164,7 +165,7 @@ static int send_simple_cmd(int cmd, int attr_type, const void *data, size_t len,
 
   try2_e(mnl_socket_sendto(g_nl, nlh, nlh->nlmsg_len));
   err = try2_e(mnl_socket_recvfrom(g_nl, buf, sizeof(buf)));
-  try2(mnl_cb_run(buf, err, nlh->nlmsg_seq, mnl_socket_get_portid(g_nl), NULL, NULL));
+  try2(mnl_cb_run_errno(buf, err, nlh->nlmsg_seq, mnl_socket_get_portid(g_nl), NULL, NULL));
   err = 0;
 
 err_cleanup:
@@ -268,7 +269,7 @@ static int send_and_recv_data(int cmd, int attr_type, const void *in_data, size_
     .out           = out_data,
   };
 
-  try2(mnl_cb_run(buf, err, nlh->nlmsg_seq, mnl_socket_get_portid(g_nl), single_data_cb, &ctx));
+  try2(mnl_cb_run_errno(buf, err, nlh->nlmsg_seq, mnl_socket_get_portid(g_nl), single_data_cb, &ctx));
   err = 0;
 
 err_cleanup:
@@ -373,7 +374,7 @@ static int tutu_foreach(int cmd, int attr_type, int size, tutu_iter_cb_t cb, voi
   try2_e(mnl_socket_sendto(g_nl, nlh, nlh->nlmsg_len));
 
   while ((err = try2_e(mnl_socket_recvfrom(g_nl, buf, sizeof(buf)))) > 0) {
-    err = try2(mnl_cb_run(buf, err, nlh->nlmsg_seq, mnl_socket_get_portid(g_nl), dump_cb_internal, &ctx));
+    err = try2(mnl_cb_run_errno(buf, err, nlh->nlmsg_seq, mnl_socket_get_portid(g_nl), dump_cb_internal, &ctx));
     if (err <= 0) /* EOF or error */
       break;
   }
@@ -676,7 +677,9 @@ static int print_client_usage(int argc, char **argv) {
 int cmd_client(int argc, char **argv) {
   int err = 0;
 
-  struct tutu_config cfg;
+  struct tutu_config cfg = {
+    .is_server = 0,
+  };
 
   if (help)
     goto usage;
@@ -697,10 +700,8 @@ int cmd_client(int argc, char **argv) {
 
   printf("client mode\n");
 
-  cfg = (typeof(cfg)) {
-    .is_server = 0,
-  };
   try2(init_tutuicmptunnel(), _("open tutuicmptunnel device: %s"), strerrno);
+
   try2(set_config_map(&cfg));
 
   err = 0;
@@ -1027,11 +1028,11 @@ int cmd_client_del(int argc, char **argv) {
   struct delete_search_ctx ctx = {.target_uid = uid, .target_ip = in6};
 
   /* 1. 遍历并处理 Egress */
-  foreach_egress(check_and_del_egress_cb, &ctx);
+  try2(foreach_egress(check_and_del_egress_cb, &ctx), "dump egress peers failed: %s", strret);
 
   /* 2. 遍历并处理 Ingress */
   /* 继续使用同一个 ctx */
-  foreach_ingress(check_and_del_ingress_cb, &ctx);
+  try2(foreach_ingress(check_and_del_ingress_cb, &ctx), "dump ingress peers failed: %s", strret);
 
   if (ctx.found_egress) {
     try2(delete_egress_peer_map(&ctx.pending_egress_key), "delete egress failed: %s", strerrno);
@@ -1788,6 +1789,8 @@ extern FILE *script_in;
 extern void  script_lex_destroy(void);
 extern int   script_exit_code;
 
+static bool script_running = false;
+
 int cmd_script(int argc, char **argv) {
   FILE       *fp   = NULL;
   const char *path = "-";
@@ -1795,6 +1798,11 @@ int cmd_script(int argc, char **argv) {
 
   if (help || argc > 2) {
     return print_script_usage(argc, argv), -EINVAL;
+  }
+
+  if (script_running) {
+    log_error(_("nested 'script' command is not supported"));
+    return -EINVAL;
   }
 
   if (argc == 2) {
@@ -1811,7 +1819,9 @@ int cmd_script(int argc, char **argv) {
   script_in = fp;
 
   script_exit_code = 0;
+  script_running   = true;
   err              = script_parse();
+  script_running   = false;
 
   if (err) {
     log_error("Script execution aborted due to %s.", err == 1 ? "syntax error" : "memory exhaustion");
@@ -2048,7 +2058,9 @@ int main(int argc, char *argv[]) {
   int err, subcmd_pos;
 
   uid_map_init(&uids);
-  try(uid_map_load(&uids, UID_CONFIG_PATH));
+  int uid_err = uid_map_load(&uids, UID_CONFIG_PATH);
+  if (uid_err)
+    log_warn(_("failed to load UID map %s: %s; continuing without it"), UID_CONFIG_PATH, strerror(-uid_err));
   try(parse_argument(argc, argv, &subcmd_pos));
 
   if (subcmd_pos < 0) {

@@ -114,6 +114,11 @@ endif()
 
 add_subdirectory(common)
 
+include(CTest)
+if(BUILD_TESTING AND NOT CMAKE_CROSSCOMPILING)
+  add_subdirectory(tests)
+endif()
+
 # 查找libsodium
 find_path(SODIUM_INCLUDE_DIR sodium.h PATH_SUFFIXES sodium)
 find_library(SODIUM_LIBRARY sodium)
