@@ -1117,7 +1117,6 @@ int cmd_client_del(int argc, char **argv) {
   }
 
   try2(resolve_ip_addr(family, address, &in6));
-  bool deleted = false;
 
   /* 初始化搜索上下文，传入局部变量 uid 和 in6 */
   struct delete_search_ctx ctx = {.target_uid = uid, .target_ip = in6};
@@ -1137,14 +1136,15 @@ int cmd_client_del(int argc, char **argv) {
     try2(delete_ingress_peer_map(&ctx.pending_ingress_key), "delete ingress failed: %s", strerrno);
   }
 
-  if (ctx.found_egress && ctx.found_ingress) {
-    deleted = true;
-  }
+  enum ktuctl_delete_status status = ktuctl_classify_delete(ctx.found_egress, ctx.found_ingress);
 
   char *uidstr = NULL;
   try2(uid2string(uid, &uidstr, 0), "uid2string: %s", strret);
-  if (deleted)
+  if (status == KTUCTL_DELETE_BOTH)
     log_info("client deleted: %s", uidstr);
+  else if (status == KTUCTL_DELETE_PARTIAL)
+    log_warn("client peer partially deleted: %s address %s (egress: %s, ingress: %s)", uidstr, address,
+             ctx.found_egress ? "deleted" : "not found", ctx.found_ingress ? "deleted" : "not found");
   else
     log_info("client peer: %s address %s not found", uidstr, address);
   free(uidstr);
