@@ -976,7 +976,7 @@ int cmd_client_add(int argc, char **argv) {
       }
     } else {
       /* 其他错误 (保持原逻辑) */
-      log_error(_("set_ingress_peer_map failed: %s"), strerror(errno));
+      log_error(_("set_ingress_peer_map failed: %s"), strerror(-err));
       goto err_cleanup;
     }
   }
@@ -1654,9 +1654,10 @@ int cmd_status(int argc, char **argv) {
 
     printf("Client Peers: \n");
 
-    if (foreach_egress(print_egress_peer_cb, &cnt) < 0) {
+    int ferr = foreach_egress(print_egress_peer_cb, &cnt);
+    if (ferr < 0) {
       /* 对应原来的 log_error */
-      log_error(_("dump egress peers failed: %s"), strerror(errno));
+      log_error(_("dump egress peers failed: %s"), strerror(-ferr));
     }
 
     /* 如果回调一次没跑，或者跑了但没符合条件的，cnt 依然是 0 */
@@ -1667,8 +1668,9 @@ int cmd_status(int argc, char **argv) {
     if (debug) {
       printf("\nIngress peers:\n");
 
-      if (foreach_ingress(print_ingress_peer_cb, NULL) < 0) {
-        log_error(_("dump ingress peers failed: %s"), strerror(errno));
+      ferr = foreach_ingress(print_ingress_peer_cb, NULL);
+      if (ferr < 0) {
+        log_error(_("dump ingress peers failed: %s"), strerror(-ferr));
       }
     }
   }
