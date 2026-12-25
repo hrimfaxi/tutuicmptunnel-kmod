@@ -1564,7 +1564,6 @@ int cmd_status(int argc, char **argv) {
     try2(get_stats_map(&stats), _("get_stats_map: %s"), strerrno);
     printf("  processed:   %8llu\n", stats.packets_processed);
     printf("  dropped:     %8llu\n", stats.packets_dropped);
-    printf("  cksum error: %8llu\n", stats.checksum_errors);
     printf("  fragmented:  %8llu\n", stats.fragmented);
     printf("  GSO:         %8llu\n", stats.gso);
   }

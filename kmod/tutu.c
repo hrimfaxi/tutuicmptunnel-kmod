@@ -222,7 +222,6 @@ static struct tutu_config_rcu g_cfg_init = {
 struct tutu_stats_k {
   atomic64_t packets_processed;
   atomic64_t packets_dropped;
-  atomic64_t checksum_errors;
   atomic64_t fragmented;
   atomic64_t gso;
 };
@@ -1462,22 +1461,20 @@ int tutu_set_config(const struct tutu_config *in) {
 }
 
 int tutu_export_stats(struct tutu_stats *out) {
-  u64 packets_processed, packets_dropped, checksum_errors, fragmented, gso;
+  u64 packets_processed, packets_dropped, fragmented, gso;
   int cpu;
 
-  packets_processed = packets_dropped = checksum_errors = fragmented = gso = 0;
+  packets_processed = packets_dropped = fragmented = gso = 0;
   for_each_possible_cpu(cpu) {
     struct tutu_stats_k *st = per_cpu_ptr(&g_stats_percpu, cpu);
     packets_processed += (u64) atomic64_read(&st->packets_processed);
     packets_dropped += (u64) atomic64_read(&st->packets_dropped);
-    checksum_errors += (u64) atomic64_read(&st->checksum_errors);
     fragmented += (u64) atomic64_read(&st->fragmented);
     gso += (u64) atomic64_read(&st->gso);
   }
 
   out->packets_processed = packets_processed;
   out->packets_dropped   = packets_dropped;
-  out->checksum_errors   = checksum_errors;
   out->fragmented        = fragmented;
   out->gso               = gso;
 
@@ -1492,7 +1489,6 @@ int tutu_clear_stats(void) {
 
     atomic64_set(&st->packets_processed, 0);
     atomic64_set(&st->packets_dropped, 0);
-    atomic64_set(&st->checksum_errors, 0);
     atomic64_set(&st->fragmented, 0);
     atomic64_set(&st->gso, 0);
   }

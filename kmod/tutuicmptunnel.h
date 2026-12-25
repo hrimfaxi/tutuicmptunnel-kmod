@@ -98,7 +98,6 @@ struct tutu_config {
 struct tutu_stats {
   __u64 packets_processed;
   __u64 packets_dropped;
-  __u64 checksum_errors;
   __u64 fragmented;
   __u64 gso;
 };
