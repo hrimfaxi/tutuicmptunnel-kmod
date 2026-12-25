@@ -12,6 +12,18 @@ add_test(NAME install_server_services
   COMMAND bash ${CMAKE_SOURCE_DIR}/tests/test_install_server_services.sh
     ${CMAKE_SOURCE_DIR}/scripts/install-server.sh ${CMAKE_SOURCE_DIR})
 
+add_test(NAME sync_comment
+  COMMAND bash ${CMAKE_SOURCE_DIR}/tests/test_sync_comment.sh ${CMAKE_SOURCE_DIR})
+
+find_program(LUA_EXECUTABLE NAMES lua lua5.4 lua5.3 lua5.1 luajit)
+if(LUA_EXECUTABLE)
+  add_test(NAME sync_lua
+    COMMAND bash ${CMAKE_SOURCE_DIR}/tests/test_sync_lua.sh ${LUA_EXECUTABLE} ${CMAKE_SOURCE_DIR}/contrib/scripts/sync_tutu_ip_smart.lua)
+endif()
+
+add_test(NAME no_default_secrets
+  COMMAND bash ${CMAKE_SOURCE_DIR}/tests/test_no_default_secrets.sh ${CMAKE_SOURCE_DIR})
+
 if(TARGET ktuctl)
   add_test(NAME help_no_reaper COMMAND $<TARGET_FILE:ktuctl> help)
   set_tests_properties(help_no_reaper PROPERTIES FAIL_REGULAR_EXPRESSION "reaper")

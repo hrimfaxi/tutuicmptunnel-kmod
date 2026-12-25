@@ -5,7 +5,7 @@ export HOST=${HOST:-rack.h}
 export COMMENT=${COMMENT:-x360}
 export PORT=${PORT:-3322}
 export SERVER_PORT=${SERVER_PORT:-3321}
-export PSK=${PSK:-testpassword}
+export PSK=${PSK:?PSK environment variable is required}
 
 validate_ip() {
   local ip=$1
@@ -55,11 +55,18 @@ V() {
   "$@"
 }
 
+case "$COMMENT" in
+  *'"'* | *$'\n'* | *$'\r'*)
+    echo "Invalid COMMENT: double quotes and newlines are not allowed" >&2
+    exit 1
+    ;;
+esac
+
 cmd="server; server-add \
   uid $TUTU_UID \
   address $IP \
   port $PORT \
-  comment $COMMENT \
+  comment \"$COMMENT\" \
 "
 
 [ -n "$XOR_KEY" ] && cmd="$cmd xor $XOR_KEY"
