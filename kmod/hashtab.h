@@ -16,11 +16,12 @@ struct tutu_htab {
   u32                max_entries;
 };
 
-/* each htab element is struct htab_elem + key + value */
+/* each htab element is struct htab_elem + key + value; key/value are 8-byte aligned */
 struct htab_elem {
   struct hlist_node hash_node;
   struct rcu_head   rcu;
   u32               hash;
+  u32               pad; /* keep key and value offset 8-byte aligned */
   DECLARE_FLEX_ARRAY(char, key);
 };
 

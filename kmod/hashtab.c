@@ -1,9 +1,12 @@
 #include <linux/filter.h>
 #include <linux/jhash.h>
+#include <linux/stddef.h>
 #include <linux/vmalloc.h>
 
 #include "hashtab.h"
 #include "tutuicmptunnel.h"
+
+_Static_assert(offsetof(struct htab_elem, key) % 8 == 0, "htab key must be 8-byte aligned");
 
 /* Called from syscall */
 struct tutu_htab *tutu_map_alloc(u32 key_size, u32 value_size, u32 max_entries) {
@@ -28,7 +31,7 @@ struct tutu_htab *tutu_map_alloc(u32 key_size, u32 value_size, u32 max_entries) 
 
   /* hash table size must be power of 2 */
   htab->n_buckets = roundup_pow_of_two(htab->max_entries);
-  htab->elem_size = sizeof(struct htab_elem) + round_up(htab->key_size, 8) + htab->value_size;
+  htab->elem_size = offsetof(struct htab_elem, key) + round_up(htab->key_size, 8) + htab->value_size;
 
   /* prevent zero size kmalloc and check for u32 overflow */
   if (htab->n_buckets == 0 || htab->n_buckets > U32_MAX / sizeof(struct hlist_head))
