@@ -21,6 +21,9 @@ static void check_payload(const uint8_t *input, const uint8_t *key, uint32_t key
   uint8_t  expected[32];
 
   CHECK(len <= sizeof(buf));
+  if (len > sizeof(buf)) {
+    return;
+  }
   memcpy(buf, input, len);
   for (size_t i = 0; i < len; i++) {
     int hi = tutu_xor_hexval(expected_hex[i * 2]);
