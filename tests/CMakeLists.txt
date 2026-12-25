@@ -1,3 +1,14 @@
+add_executable(test_addr_to_str test_addr_to_str.c ${CMAKE_SOURCE_DIR}/tuserver/common.c)
+target_include_directories(test_addr_to_str PRIVATE ${CMAKE_SOURCE_DIR}/tuserver ${CMAKE_SOURCE_DIR}/common ${CMAKE_SOURCE_DIR}/tucrypto)
+target_link_libraries(test_addr_to_str PRIVATE common pthread)
+if(USE_TUCRYPTO)
+  target_link_libraries(test_addr_to_str PRIVATE tucrypto)
+endif()
+if(USE_SODIUM)
+  target_link_libraries(test_addr_to_str PRIVATE sodium_dep)
+endif()
+add_test(NAME addr_to_str COMMAND test_addr_to_str)
+
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(LIBMNL REQUIRED libmnl)
 add_executable(test_mnl_error test_mnl_error.c)
@@ -62,5 +73,9 @@ add_executable(test_tuparser test_tuparser.c)
 target_include_directories(test_tuparser PRIVATE ${CMAKE_SOURCE_DIR}/common)
 target_link_libraries(test_tuparser PRIVATE common)
 add_test(NAME tuparser COMMAND test_tuparser)
+
+add_executable(test_sudo_policy test_sudo_policy.c)
+target_include_directories(test_sudo_policy PRIVATE ${CMAKE_SOURCE_DIR}/tuserver)
+add_test(NAME sudo_policy COMMAND test_sudo_policy)
 
 # vim: set sw=2 ts=2 expandtab:
