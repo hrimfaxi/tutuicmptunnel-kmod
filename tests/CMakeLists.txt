@@ -26,4 +26,9 @@ if(TARGET ktuctl)
   add_test(NAME uid_map COMMAND test_uid_map)
 endif()
 
+add_executable(test_tuparser test_tuparser.c)
+target_include_directories(test_tuparser PRIVATE ${CMAKE_SOURCE_DIR}/common)
+target_link_libraries(test_tuparser PRIVATE common)
+add_test(NAME tuparser COMMAND test_tuparser)
+
 # vim: set sw=2 ts=2 expandtab:
