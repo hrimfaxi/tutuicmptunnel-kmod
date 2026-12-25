@@ -22,6 +22,7 @@
 #include "try.h"
 #include "tuctl.h"
 #include "tuparser.h"
+#include "tutu_xor.h"
 
 #define HOMEPAGE_STR "https://github.com/hrimfaxi/" STR(PROJECT_NAME)
 
@@ -533,46 +534,6 @@ static int string2uid(const char *string, uint8_t *uid) {
   return parse_uid(string, uid);
 }
 
-static int hexval(int c) {
-  if (c >= '0' && c <= '9')
-    return c - '0';
-  if (c >= 'a' && c <= 'f')
-    return c - 'a' + 10;
-  if (c >= 'A' && c <= 'F')
-    return c - 'A' + 10;
-  return -1;
-}
-
-static int parse_xor_key(const char *s, __u8 *key, __u8 *key_len, size_t max_len) {
-  size_t len;
-
-  if (!s || !key || !key_len)
-    return -EINVAL;
-
-  len = strlen(s);
-  if (len == 0 || (len & 1))
-    return -EINVAL;
-
-  len /= 2;
-  if (len > max_len)
-    return -E2BIG;
-
-  memset(key, 0, max_len);
-
-  for (size_t i = 0; i < len; i++) {
-    int hi = hexval((unsigned char) s[i * 2]);
-    int lo = hexval((unsigned char) s[i * 2 + 1]);
-
-    if (hi < 0 || lo < 0)
-      return -EINVAL;
-
-    key[i] = (unsigned char) ((hi << 4) | lo);
-  }
-
-  *key_len = (__u8) len;
-  return 0;
-}
-
 static void print_iface_usage(const char *prog, bool add) {
   fprintf(stderr,
           "Usage: %s %s [OPTIONS] iface IFACE [IFACE...]\n\n"
@@ -930,7 +891,7 @@ int cmd_client_add(int argc, char **argv) {
   };
 
   if (xor_specified) {
-    try2(parse_xor_key(xor_arg, egress.value.xor_key, &egress.value.xor_key_len, sizeof(egress.value.xor_key)),
+    try2(tutu_xor_parse_hex(xor_arg, egress.value.xor_key, &egress.value.xor_key_len, sizeof(egress.value.xor_key)),
          "invalid xor key");
     memcpy(ingress.value.xor_key, egress.value.xor_key, egress.value.xor_key_len);
     ingress.value.xor_key_len = egress.value.xor_key_len;
@@ -1259,7 +1220,7 @@ int cmd_server_add(int argc, char **argv) {
   };
 
   if (xor_specified) {
-    try2(parse_xor_key(xor_arg, user.xor_key, &user.xor_key_len, sizeof(user.xor_key)), "invalid xor key");
+    try2(tutu_xor_parse_hex(xor_arg, user.xor_key, &user.xor_key_len, sizeof(user.xor_key)), "invalid xor key");
   }
 
   if (comment) {

@@ -9,6 +9,7 @@
 #include "resolve.h"
 #include "try.h"
 #include "tuparser.h"
+#include "tutu_xor.h"
 #include "windivert.h"
 
 typedef unsigned char      u8;
@@ -32,10 +33,22 @@ typedef struct {
 
 uint16_t   server_port;
 uint8_t    local_uid;
+static uint8_t xor_key[TUTU_XOR_KEY_MAX];
+static uint8_t xor_key_len = 0;
 extern int log_verbosity;
 
 HANDLE send_handle;
 HANDLE recv_handle;
+
+static void apply_xor(uint8_t *payload, UINT payload_len, uint16_t seq_be, enum tutu_xor_dir dir) {
+  uint32_t key_start;
+
+  if (!xor_key_len || !payload || !payload_len)
+    return;
+
+  key_start = tutu_xor_key_start(ntohs(seq_be), (uint32_t) payload_len, dir, xor_key, xor_key_len);
+  tutu_xor_payload(payload, (uint32_t) payload_len, xor_key, xor_key_len, key_start);
+}
 
 /******************************************************************************/
 
@@ -143,6 +156,15 @@ int send_loop(void) {
 
     __be16 src_port = udp->SrcPort;
 
+    if (xor_key_len && dataLen > 0) {
+      uint8_t *payload = (uint8_t *) data;
+      if (!payload || payload < packet || dataLen > packet_len || (UINT) (payload - packet) > packet_len - dataLen) {
+        log_error("invalid UDP payload bounds");
+        continue;
+      }
+      apply_xor(payload, dataLen, (uint16_t) src_port, TUTU_XOR_DIR_C2S);
+    }
+
     if (ip != NULL) {
       ip->Checksum = 0;
       // IPv4: UDP -> ICMPv4 Echo Request
@@ -223,11 +245,22 @@ DWORD recv_thread(void *arg) {
 
     // 从 seq 里取出原来的 UDP 目标端口
     UINT16 dst_port = icmp->seq;
+    uint16_t seq_be = (uint16_t) icmp->seq;
 
     if (packet_len < l4_offset + sizeof(WINDIVERT_UDPHDR)) {
       // 包太短，不够一个 UDP 头
       continue;
     }
+
+    if (xor_key_len && dataLen > 0) {
+      if (dataLen > packet_len - l4_offset - sizeof(icmp_hdr)) {
+        log_error("invalid ICMP payload bounds");
+        continue;
+      }
+      uint8_t *payload = (uint8_t *) icmp + sizeof(icmp_hdr);
+      apply_xor(payload, dataLen, seq_be, TUTU_XOR_DIR_S2C);
+    }
+
     // 复用 ICMP 头所在位置当 UDP 头
     udp = (PWINDIVERT_UDPHDR) icmp;
 
@@ -262,18 +295,22 @@ DWORD recv_thread(void *arg) {
 int main(int argc, char *argv[]) {
   char                filter[256];
   int                 err, opt, family = AF_UNSPEC, ipv4 = 0;
+  const char         *xor_hex = NULL;
   struct sockaddr_in6 ip6 = {
     .sin6_family = AF_INET6,
   };
   char server_ip[128];
 
-  while ((opt = getopt(argc, argv, "46d")) != -1) {
+  while ((opt = getopt(argc, argv, "46dx:")) != -1) {
     switch (opt) {
     case '4':
       family = AF_INET;
       break;
     case '6':
       family = AF_INET6;
+      break;
+    case 'x':
+      xor_hex = optarg;
       break;
     case 'd':
       log_verbosity = LOG_DEBUG;
@@ -287,8 +324,28 @@ int main(int argc, char *argv[]) {
 
   if (argc - optind < 3) {
   usage:
-    printf("Usage: icmptune  [-4|-6|-d] uid server_domain_or_ip server_port\n");
+    printf("Usage: icmptune [-4|-6|-d] [-x XOR_KEY] uid server_domain_or_ip server_port [xor XOR_KEY]\n");
     return -EINVAL;
+  }
+
+  if (argc - optind > 3) {
+    if (matches(argv[optind + 3], "xor")) {
+      if (argc - optind != 5 || xor_hex) {
+        log_error("invalid xor usage");
+        goto usage;
+      }
+      xor_hex = argv[optind + 4];
+    } else {
+      log_warn("Warning: extra arguments ignored");
+    }
+  }
+
+  if (xor_hex) {
+    int parsed = tutu_xor_parse_hex(xor_hex, xor_key, &xor_key_len, sizeof(xor_key));
+    if (parsed != 0) {
+      log_error("Invalid xor key: %s", xor_hex);
+      return parsed;
+    }
   }
 
   WSADATA wsa;
@@ -298,11 +355,8 @@ int main(int argc, char *argv[]) {
   try2(resolve_ip_addr(family, argv[optind + 1], &ip6.sin6_addr));
   try2(addr_to_str((struct sockaddr_storage *) &ip6, server_ip, sizeof(server_ip), &ipv4));
   try2(parse_port(argv[optind + 2], &server_port));
-  log_info("uid: %u, server_ip: %s, dport: %u", local_uid, server_ip, server_port);
-
-  if (argc - optind > 3) {
-    log_warn("Warning: extra arguments ignored");
-  }
+  log_info("uid: %u, server_ip: %s, dport: %u%s", local_uid, server_ip, server_port,
+           xor_key_len ? ", xor enabled" : "");
 
   log_debug("family = %s", family == AF_INET ? "AF_INET" : family == AF_INET6 ? "AF_INET6" : "AF_UNSPEC");
 

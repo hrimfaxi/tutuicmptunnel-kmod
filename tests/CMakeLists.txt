@@ -77,6 +77,10 @@ target_include_directories(test_tuparser PRIVATE ${CMAKE_SOURCE_DIR}/common)
 target_link_libraries(test_tuparser PRIVATE common)
 add_test(NAME tuparser COMMAND test_tuparser)
 
+add_executable(test_tutu_xor test_tutu_xor.c)
+target_include_directories(test_tutu_xor PRIVATE ${CMAKE_SOURCE_DIR}/common)
+add_test(NAME tutu_xor COMMAND test_tutu_xor)
+
 add_executable(test_sudo_policy test_sudo_policy.c)
 target_include_directories(test_sudo_policy PRIVATE ${CMAKE_SOURCE_DIR}/tuserver)
 add_test(NAME sudo_policy COMMAND test_sudo_policy)
