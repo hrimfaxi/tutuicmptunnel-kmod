@@ -2,8 +2,6 @@ set(TUCRYPTO_SRCS
   argon2.c
   blake2b.c
   core.c
-  encoding.c
-  genkat.c
   get_random_bytes.c
   opt.c
   poly1305-donna.c
