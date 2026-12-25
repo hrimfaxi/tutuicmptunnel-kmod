@@ -191,6 +191,8 @@ ktuctl script FILE
 
 > 将当前 `tutuicmptunnel-kmod` 配置输出到标准输出（stdout），可重定向保存为文件后配合 `ktuctl script` 恢复。
 
+输出会为每个受管接口包含一行 `load iface <name>`。客户端 ingress 条目不会单独列出，因为每条 `client-add` 都会重新创建对应的 ingress 条目。
+
 可选参数：
 
 | 参数 | 说明 |

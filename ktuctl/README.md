@@ -191,6 +191,8 @@ Syntax:
 
 > Output the current `tutuicmptunnel-kmod` configuration to stdout; can be redirected to a file and later restored with `ktuctl script`.
 
+The dump includes a `load iface <name>` line for each managed interface. Client ingress entries are not listed separately because each `client-add` recreates the matching ingress entry.
+
 Optional parameters:
 
 | Parameter | Description |
