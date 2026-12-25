@@ -16,6 +16,7 @@
 #include <linux/genetlink.h>
 
 #include "netlink_util.h"
+#include "user_info_util.h"
 #include "log.h"
 #include "resolve.h"
 #include "try.h"
@@ -402,6 +403,84 @@ static int foreach_session(tutu_iter_cb_t cb, void *data) {
 static int foreach_ifname(tutu_iter_cb_t cb, void *data) {
   // 注意：第三个参数 size 传 0，表示不进行定长检查，因为字符串长度是可变的
   return tutu_foreach(TUTU_CMD_IFNAME_GET, TUTU_ATTR_IFNAME_NAME, 0, cb, data);
+}
+
+static int lookup_user_info_map(uint8_t uid, struct user_info *out) {
+  struct tutu_user_info info = {.key = uid};
+  int                    err =
+    send_and_recv_data(TUTU_CMD_GET_USER_INFO, TUTU_ATTR_USER_INFO, &info, sizeof(info), &info, sizeof(info));
+
+  if (err)
+    return err;
+  *out = info.value;
+  return 0;
+}
+
+static int delete_session_map(const struct session_key *key) {
+  struct tutu_session sess = {
+    .key = *key,
+  };
+  return send_simple_cmd(TUTU_CMD_DELETE_SESSION, TUTU_ATTR_SESSION, &sess, sizeof(sess), 0);
+}
+
+struct purge_sessions_ctx {
+  uint8_t             uid;
+  struct session_key *keys;
+  size_t              count;
+  size_t              capacity;
+  bool                oom;
+};
+
+static int purge_sessions_collect_cb(void *entry_ptr, void *user_data) {
+  struct tutu_session      *sess = entry_ptr;
+  struct purge_sessions_ctx *ctx = user_data;
+
+  if (sess->value.uid != ctx->uid)
+    return 0;
+
+  if (ctx->count == ctx->capacity) {
+    size_t              new_cap  = ctx->capacity ? ctx->capacity * 2 : 16;
+    struct session_key *new_keys = realloc(ctx->keys, new_cap * sizeof(*new_keys));
+
+    if (!new_keys) {
+      ctx->oom = true;
+      return 0;
+    }
+    ctx->keys     = new_keys;
+    ctx->capacity = new_cap;
+  }
+
+  ctx->keys[ctx->count++] = sess->key;
+  return 0;
+}
+
+static int purge_sessions_for_uid(uint8_t uid) {
+  struct purge_sessions_ctx ctx = {.uid = uid};
+  int                       err = foreach_session(purge_sessions_collect_cb, &ctx);
+
+  if (err < 0) {
+    free(ctx.keys);
+    return err;
+  }
+  if (ctx.oom) {
+    free(ctx.keys);
+    return -ENOMEM;
+  }
+
+  int result = 0;
+  for (size_t i = 0; i < ctx.count; i++) {
+    int derr = delete_session_map(&ctx.keys[i]);
+    if (derr < 0) {
+      if (derr == -ENOENT)
+        continue; /* already expired by the kernel GC */
+      log_warn("failed to delete stale session: %s", strerror(-derr));
+      if (!result)
+        result = derr;
+    }
+  }
+
+  free(ctx.keys);
+  return result;
 }
 
 static int nl_mod_iface(int cmd, const char *ifname) {
@@ -1171,6 +1250,9 @@ int cmd_server_add(int argc, char **argv) {
   struct in6_addr client_addr = {};
   try2(resolve_ip_addr(family, address, &client_addr));
 
+  struct user_info old_user;
+  bool             had_old = lookup_user_info_map(uid, &old_user) == 0;
+
   user = (typeof(user)) {
     .address = client_addr,
     .dport   = htons(port),
@@ -1197,6 +1279,12 @@ int cmd_server_add(int argc, char **argv) {
   };
 
   try2(set_user_info_map(&user_info), _("netlink update user info: %s"), strerrno);
+
+  if (had_old && tuctl_user_info_data_changed(&old_user, &user)) {
+    int purge_err = purge_sessions_for_uid(uid);
+    if (purge_err < 0)
+      log_warn("failed to purge sessions for uid %u: %s", uid, strerror(-purge_err));
+  }
 
   {
     char  ipstr[INET6_ADDRSTRLEN];
@@ -1279,6 +1367,12 @@ int cmd_server_del(int argc, char **argv) {
   }
 
   try2(delete_user_info_map(uid), _("netlink delete user info failed: %s"), strerrno);
+
+  {
+    int purge_err = purge_sessions_for_uid(uid);
+    if (purge_err < 0)
+      log_warn("failed to purge sessions for uid %u: %s", uid, strerror(-purge_err));
+  }
 
   char *uidstr = NULL;
   try2(uid2string(uid, &uidstr, 0), "uid2string: %s", strret);

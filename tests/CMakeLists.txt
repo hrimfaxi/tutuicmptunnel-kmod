@@ -81,6 +81,11 @@ add_executable(test_sudo_policy test_sudo_policy.c)
 target_include_directories(test_sudo_policy PRIVATE ${CMAKE_SOURCE_DIR}/tuserver)
 add_test(NAME sudo_policy COMMAND test_sudo_policy)
 
+add_executable(test_user_info_changed test_user_info_changed.c)
+target_include_directories(test_user_info_changed PRIVATE
+  ${CMAKE_SOURCE_DIR}/ktuctl ${CMAKE_SOURCE_DIR}/kmod ${CMAKE_SOURCE_DIR}/common)
+add_test(NAME user_info_changed COMMAND test_user_info_changed)
+
 if(NOT WIN32)
   add_executable(test_command_runner test_command_runner.c ${CMAKE_SOURCE_DIR}/tuserver/command_runner.c)
   target_include_directories(test_command_runner PRIVATE ${CMAKE_SOURCE_DIR}/tuserver ${CMAKE_SOURCE_DIR}/common)
