@@ -34,11 +34,42 @@ typedef struct {
 uint16_t   server_port;
 uint8_t    local_uid;
 static uint8_t xor_key[TUTU_XOR_KEY_MAX];
-static uint8_t xor_key_len = 0;
+static uint8_t xor_key_len            = 0;
+static volatile LONG g_stop_requested = 0;
 extern int log_verbosity;
 
-HANDLE send_handle;
-HANDLE recv_handle;
+HANDLE send_handle = INVALID_HANDLE_VALUE;
+HANDLE recv_handle = INVALID_HANDLE_VALUE;
+
+static CRITICAL_SECTION g_handle_lock;
+
+static int stop_requested(void) {
+  return InterlockedCompareExchange(&g_stop_requested, 0, 0) != 0;
+}
+
+static void shutdown_handles(void) {
+  EnterCriticalSection(&g_handle_lock);
+  if (recv_handle != INVALID_HANDLE_VALUE)
+    WinDivertShutdown(recv_handle, WINDIVERT_SHUTDOWN_BOTH);
+  if (send_handle != INVALID_HANDLE_VALUE)
+    WinDivertShutdown(send_handle, WINDIVERT_SHUTDOWN_BOTH);
+  LeaveCriticalSection(&g_handle_lock);
+}
+
+static BOOL WINAPI console_ctrl_handler(DWORD ctrl_type) {
+  switch (ctrl_type) {
+  case CTRL_C_EVENT:
+  case CTRL_BREAK_EVENT:
+  case CTRL_CLOSE_EVENT:
+  case CTRL_LOGOFF_EVENT:
+  case CTRL_SHUTDOWN_EVENT:
+    InterlockedExchange(&g_stop_requested, 1);
+    shutdown_handles();
+    return TRUE;
+  default:
+    return FALSE;
+  }
+}
 
 static void apply_xor(uint8_t *payload, UINT payload_len, uint16_t seq_be, enum tutu_xor_dir dir) {
   uint32_t key_start;
@@ -120,7 +151,7 @@ void hex_dump(char *str, const void *buf, int size) {
 int send_loop(void) {
   uint8_t packet[2048];
 
-  while (1) {
+  while (!stop_requested()) {
     PWINDIVERT_IPHDR     ip       = NULL;
     PWINDIVERT_IPV6HDR   ipv6     = NULL;
     PWINDIVERT_ICMPHDR   icmp4    = NULL;
@@ -138,6 +169,8 @@ int send_loop(void) {
 
     int retv = WinDivertRecv(send_handle, packet, sizeof(packet), &packet_len, &addr);
     if (retv == 0) {
+      if (stop_requested())
+        break;
       printf("Failed to read packet! (%ld)\n", GetLastError());
       continue;
     }
@@ -195,13 +228,14 @@ int send_loop(void) {
       continue;
     }
   }
+  return 0;
 }
 
 DWORD recv_thread(void *arg) {
   uint8_t packet[2048];
   (void) arg;
 
-  while (1) {
+  while (!stop_requested()) {
     PWINDIVERT_IPHDR     ip       = NULL;
     PWINDIVERT_IPV6HDR   ipv6     = NULL;
     PWINDIVERT_ICMPHDR   icmp4    = NULL;
@@ -219,6 +253,8 @@ DWORD recv_thread(void *arg) {
 
     int retv = WinDivertRecv(recv_handle, packet, sizeof(packet), &packet_len, &addr);
     if (retv == 0) {
+      if (stop_requested())
+        break;
       printf("Failed to read packet! (%ld)\n", GetLastError());
       continue;
     }
@@ -284,10 +320,13 @@ DWORD recv_thread(void *arg) {
 
     retv = WinDivertSend(recv_handle, packet, packet_len, NULL, &addr);
     if (retv == 0) {
+      if (stop_requested())
+        break;
       printf("Failed to inject packet! (%ld)\n", GetLastError());
       continue;
     }
   }
+  return 0;
 }
 
 /******************************************************************************/
@@ -299,7 +338,12 @@ int main(int argc, char *argv[]) {
   struct sockaddr_in6 ip6 = {
     .sin6_family = AF_INET6,
   };
-  char server_ip[128];
+  char   server_ip[128];
+  WSADATA wsa;
+  HANDLE  thread                 = NULL;
+  DWORD   wait_result            = 0;
+  int     recv_thread_ok         = 0;
+  int     ctrl_handler_installed = 0;
 
   while ((opt = getopt(argc, argv, "46dx:")) != -1) {
     switch (opt) {
@@ -348,7 +392,7 @@ int main(int argc, char *argv[]) {
     }
   }
 
-  WSADATA wsa;
+  InitializeCriticalSection(&g_handle_lock);
   try2(WSAStartup(MAKEWORD(2, 2), &wsa), "WSAStartup failed: %ld", _ret);
 
   try2(parse_uid(argv[optind], &local_uid));
@@ -382,7 +426,14 @@ int main(int argc, char *argv[]) {
   WinDivertSetParam(recv_handle, WINDIVERT_PARAM_QUEUE_TIME, WINDIVERT_PARAM_QUEUE_TIME_MAX);
   WinDivertSetParam(recv_handle, WINDIVERT_PARAM_QUEUE_SIZE, WINDIVERT_PARAM_QUEUE_SIZE_MAX);
 
-  HANDLE thread = CreateThread(NULL, 0, (LPTHREAD_START_ROUTINE) recv_thread, NULL, 0, NULL);
+  if (!SetConsoleCtrlHandler(console_ctrl_handler, TRUE)) {
+    log_error("SetConsoleCtrlHandler failed (%ld)", GetLastError());
+    err = -1;
+    goto err_cleanup;
+  }
+  ctrl_handler_installed = 1;
+
+  thread = CreateThread(NULL, 0, (LPTHREAD_START_ROUTINE) recv_thread, NULL, 0, NULL);
   if (!thread) {
     log_error("Create thread failed!(%ld)", GetLastError());
     err = -1;
@@ -412,6 +463,38 @@ int main(int argc, char *argv[]) {
   send_loop();
   err = 0;
 err_cleanup:
+  InterlockedExchange(&g_stop_requested, 1);
+  if (ctrl_handler_installed) {
+    SetConsoleCtrlHandler(console_ctrl_handler, FALSE);
+    ctrl_handler_installed = 0;
+  }
+  shutdown_handles();
+  if (thread != NULL) {
+    wait_result = WaitForSingleObject(thread, 2000);
+    if (wait_result == WAIT_TIMEOUT)
+      log_error("recv thread did not stop in time");
+    else if (wait_result == WAIT_FAILED)
+      log_error("WaitForSingleObject failed (%ld)", GetLastError());
+    recv_thread_ok = (wait_result == WAIT_OBJECT_0);
+    CloseHandle(thread);
+    thread = NULL;
+  } else {
+    recv_thread_ok = 1;
+  }
+  EnterCriticalSection(&g_handle_lock);
+  if (recv_handle != INVALID_HANDLE_VALUE) {
+    /* recv_thread_ok 为假时 recv_thread 仍在运行，不能关闭它正在使用的句柄；
+       进程即将退出，留给操作系统回收。 */
+    if (recv_thread_ok) {
+      WinDivertClose(recv_handle);
+      recv_handle = INVALID_HANDLE_VALUE;
+    }
+  }
+  if (send_handle != INVALID_HANDLE_VALUE) {
+    WinDivertClose(send_handle);
+    send_handle = INVALID_HANDLE_VALUE;
+  }
+  LeaveCriticalSection(&g_handle_lock);
   WSACleanup();
   return err;
 }
