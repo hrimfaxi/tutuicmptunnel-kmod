@@ -23,6 +23,9 @@ add_test(NAME install_server_services
   COMMAND bash ${CMAKE_SOURCE_DIR}/tests/test_install_server_services.sh
     ${CMAKE_SOURCE_DIR}/scripts/install-server.sh ${CMAKE_SOURCE_DIR})
 
+add_test(NAME systemd_units
+  COMMAND bash ${CMAKE_SOURCE_DIR}/tests/test_systemd_units.sh ${CMAKE_SOURCE_DIR})
+
 add_test(NAME sync_comment
   COMMAND bash ${CMAKE_SOURCE_DIR}/tests/test_sync_comment.sh ${CMAKE_SOURCE_DIR})
 

@@ -28,7 +28,7 @@ unit="$tmp/etc/systemd/system/tutuicmptunnel-tuctl-server.service"
 grep -qx 'TUTUICMPTUNNEL_PSK=supersecretpsk123' "$env_file"
 
 [[ -f "$unit" ]] || { echo "missing unit" >&2; exit 1; }
-grep -qx "EnvironmentFile=$env_file" "$unit"
+grep -qx "EnvironmentFile=-$env_file" "$unit"
 grep -q 'ExecStart=/usr/local/bin/tuctl_server --psk=${TUTUICMPTUNNEL_PSK} ' "$unit"
 if grep -q 'supersecretpsk123' "$unit"; then
   echo "PSK leaked into unit file" >&2

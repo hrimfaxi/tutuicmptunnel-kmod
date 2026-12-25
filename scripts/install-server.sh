@@ -173,7 +173,7 @@ After=network.target
 
 [Service]
 Type=simple
-EnvironmentFile=${env_file}
+EnvironmentFile=-${env_file}
 ${memlimit_env}
 ExecStart=/usr/local/bin/tuctl_server --psk=\${TUTUICMPTUNNEL_PSK} --port ${SERVER_PORT}
 Restart=on-failure
