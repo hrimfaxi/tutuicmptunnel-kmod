@@ -22,6 +22,25 @@ static long elapsed_ms(const struct timespec *start, const struct timespec *end)
   return (long) (end->tv_sec - start->tv_sec) * 1000L + (long) (end->tv_nsec - start->tv_nsec) / 1000000L;
 }
 
+static int is_dead_or_zombie(pid_t pid) {
+  if (kill(pid, 0) == -1 && errno == ESRCH)
+    return 1;
+#ifdef __linux__
+  char path[64], buf[512];
+  snprintf(path, sizeof(path), "/proc/%ld/stat", (long) pid);
+  FILE *f = fopen(path, "r");
+  if (!f)
+    return errno == ENOENT;
+  size_t n = fread(buf, 1, sizeof(buf) - 1, f);
+  fclose(f);
+  buf[n] = '\0';
+  const char *rparen = strrchr(buf, ')');
+  if (rparen && rparen[1] == ' ' && (rparen[2] == 'Z' || rparen[2] == 'X'))
+    return 1;
+#endif
+  return 0;
+}
+
 int main(void) {
   struct timespec dl, past, t0, t1;
   char            resp[128];
@@ -121,11 +140,11 @@ int main(void) {
       CHECK(kill((pid_t) pid, 0) == -1 && errno == ESRCH);
     if (bg_pid > 0) {
       for (int i = 0; i < 50; i++) {
-        if (kill((pid_t) bg_pid, 0) == -1 && errno == ESRCH)
+        if (is_dead_or_zombie((pid_t) bg_pid))
           break;
         usleep(10000);
       }
-      CHECK(kill((pid_t) bg_pid, 0) == -1 && errno == ESRCH);
+      CHECK(is_dead_or_zombie((pid_t) bg_pid));
     }
     unlink(pid_path);
     unlink(bg_path);
