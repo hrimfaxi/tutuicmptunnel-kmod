@@ -1,5 +1,5 @@
 # git-cliff 配置：按 Conventional Commits 前缀给提交分组生成 changelog
-# 本地试跑: docker run --rm -v "$PWD:/app" -w /app orhunp/git-cliff --unreleased --tag v1.7.0
+# 本地试跑: docker run --rm -v "$PWD:/app" -w /app orhunp/git-cliff --unreleased --tag 1.7
 
 [changelog]
 header = """
@@ -28,7 +28,7 @@ filter_unconventional = true
 split_commits = false
 protect_breaking_commits = true
 filter_commits = false
-tag_pattern = "v[0-9]*"
+tag_pattern = "v?[0-9]+\\.[0-9]+"
 sort_commits = "oldest"
 commit_parsers = [
   { message = "^feat", group = "🚀 Features" },

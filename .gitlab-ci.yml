@@ -12,7 +12,7 @@
 #   3) runner 用默认 pull_policy（always），重建镜像后 job 能自动用新的
 # 依赖都在镜像里，job 里不再执行 apt。
 #
-# 发布：推一个 v* tag 即自动触发 build → release 两个 stage，
+# 发布：推一个版本 tag（如 1.7 或 v1.7.0）即自动触发 build → release 两个 stage，
 # release job 用 git-cliff 从提交历史生成 changelog 作为 release 描述，
 # 并把 .ko / 三个用户态二进制作为 assets 链接挂上去。
 #
@@ -66,6 +66,7 @@ build-userspace:
       -DCMAKE_BUILD_TYPE="${CMAKE_BUILD_TYPE}"
       -DENABLE_HARDEN_MODE=1
     - cmake --build build/ci-usermode -j"$(nproc)"
+    - ctest --test-dir build/ci-usermode --output-on-failure
     - |
       for bin in build/ci-usermode/ktuctl/ktuctl \
                  build/ci-usermode/tuserver/tuctl_client \
@@ -115,6 +116,7 @@ build-tucrypto:
       -DENABLE_HARDEN_MODE=1
       -DUSE_TUCRYPTO=ON
     - cmake --build build/ci-tucrypto -j"$(nproc)"
+    - ctest --test-dir build/ci-tucrypto --output-on-failure
 
 # ── 矩阵：多发行版 + 各自的内核头文件 ────────────────────────────────────────
 # 定时流水线触发；也可在 Build → Pipelines → Run pipeline 里传 RUN_MATRIX=1 手动跑。
@@ -147,12 +149,12 @@ build-matrix:
       make -C kmod KSRC="$KDIR" -j"$(nproc)"
 
 # ── 发布：tag 触发，git-cliff 生成 changelog ─────────────────────────────────
-# 用法: git tag v1.7.0 && git push gitlab v1.7.0
+# 用法: git tag 1.7 && git push gitlab 1.7（亦兼容 v1.7 / v1.7.0）
 # glab / git-cliff 都在 CI 镜像里，这里只负责生成描述并发布。
 release:
   stage: release
   rules:
-    - if: $CI_COMMIT_TAG =~ /^v\d+\.\d+/
+    - if: $CI_COMMIT_TAG =~ /^v?\d+\.\d+/
   variables:
     # git-cliff 需要完整历史与 tag
     GIT_DEPTH: "0"
