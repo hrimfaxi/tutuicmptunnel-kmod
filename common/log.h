@@ -1,6 +1,7 @@
 #pragma once
 
 #include <stdarg.h>
+#include <stdio.h>
 
 enum log_level {
   LOG_ERROR,
@@ -35,7 +36,13 @@ extern int         log_verbosity;
 #define RESET  "\x1B[0m"
 #endif
 
-void log_any(int level, const char *fmt, ...) __attribute__((format(printf, 2, 3)));
+#ifdef __MINGW_PRINTF_FORMAT
+#define TUTU_PRINTF_FORMAT __MINGW_PRINTF_FORMAT
+#else
+#define TUTU_PRINTF_FORMAT printf
+#endif
+
+void log_any(int level, const char *fmt, ...) __attribute__((format(TUTU_PRINTF_FORMAT, 2, 3)));
 
 #define log_error(fmt, ...) log_any(LOG_ERROR, fmt, ##__VA_ARGS__)
 #define log_warn(fmt, ...)  log_any(LOG_WARN, fmt, ##__VA_ARGS__)
