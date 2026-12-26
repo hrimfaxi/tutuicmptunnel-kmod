@@ -1,0 +1,195 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - master
+    tags:
+      - '[0-9]*.*'
+      - 'v[0-9]*.*'
+  pull_request:
+    branches:
+      - master
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+jobs:
+  build-userspace:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends \
+            libsodium-dev libmnl-dev flex bison lua5.4
+
+      - name: Configure and build
+        run: |
+          cmake -S . -B build/ci-usermode \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DENABLE_HARDEN_MODE=1
+          cmake --build build/ci-usermode -j"$(nproc)"
+
+      - name: Run tests
+        run: ctest --test-dir build/ci-usermode --output-on-failure
+
+      - name: Stage binaries
+        run: |
+          mkdir -p dist
+          for bin in build/ci-usermode/ktuctl/ktuctl \
+                     build/ci-usermode/tuserver/tuctl_client \
+                     build/ci-usermode/tuserver/tuctl_server; do
+            test -x "$bin" || { echo "Missing artifact: $bin" >&2; exit 1; }
+            install -m 0755 "$bin" dist/
+          done
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-userspace
+          path: dist/*
+          retention-days: 7
+
+  build-tucrypto:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends \
+            libmnl-dev flex bison lua5.4
+
+      - name: Configure and build
+        run: |
+          cmake -S . -B build/ci-tucrypto \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DENABLE_HARDEN_MODE=1 \
+            -DUSE_TUCRYPTO=ON
+          cmake --build build/ci-tucrypto -j"$(nproc)"
+
+      - name: Run tests
+        run: ctest --test-dir build/ci-tucrypto --output-on-failure
+
+  build-kmod:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends \
+            linux-headers-generic kmod dwarves libelf-dev flex bison libmnl-dev
+
+      - name: Configure and build kernel module
+        run: |
+          cmake -S . -B build/ci-kmod -DCMAKE_BUILD_TYPE=Release -DUSE_TUCRYPTO=ON
+          KDIR="$(ls -d /usr/src/linux-headers-*-generic 2>/dev/null | sort -V | tail -n1)"
+          if [ -z "$KDIR" ] || [ ! -f "$KDIR/Makefile" ]; then
+            echo "Kernel headers not found" >&2
+            exit 1
+          fi
+          echo "Using kernel headers: $KDIR"
+          make -C kmod KSRC="$KDIR" -j"$(nproc)"
+          modinfo kmod/tutuicmptunnel.ko | head -n 10
+          mkdir -p dist
+          cp kmod/tutuicmptunnel.ko dist/
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-kmod
+          path: dist/tutuicmptunnel.ko
+          retention-days: 7
+
+  build-win32:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends mingw-w64 zip
+          [ -x /usr/bin/x86_64-w64-mingw32-cc ] || \
+            sudo ln -s /usr/bin/x86_64-w64-mingw32-gcc /usr/bin/x86_64-w64-mingw32-cc
+
+      - name: Configure and build Win32 binaries
+        run: |
+          cmake -S . -B build/ci-win32 \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_TOOLCHAIN_FILE=toolchains/win32-mingw64.cmake \
+            -DUSE_TUCRYPTO=ON
+          cmake --build build/ci-win32 -j"$(nproc)"
+
+      - name: Package Win32 artifacts
+        run: |
+          mkdir -p dist-win32 dist
+          cp build/ci-win32/win32/icmptune.exe \
+             build/ci-win32/tuserver/tuctl_client.exe \
+             build/ci-win32/win32/WinDivert.dll \
+             build/ci-win32/win32/WinDivert64.sys \
+             dist-win32/
+          (cd dist-win32 && zip -r ../dist/tutuicmptunnel-win32-x64.zip .)
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: win32
+          path: dist/tutuicmptunnel-win32-x64.zip
+          retention-days: 7
+
+  release:
+    needs:
+      - build-userspace
+      - build-tucrypto
+      - build-kmod
+      - build-win32
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: Generate changelog and publish release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          PREV="$(git describe --tags --abbrev=0 "${TAG}^" 2>/dev/null || true)"
+          if [ -n "$PREV" ]; then
+            RANGE="${PREV}..${TAG}"
+          else
+            RANGE="${TAG}"
+          fi
+          echo "Changelog range: ${RANGE}"
+          docker run --rm -v "${PWD}:/app" -w /app orhunp/git-cliff:2.14.2 \
+            "$RANGE" --tag "$TAG" --strip header -o release-notes.md || true
+          NOTES_ARGS="--generate-notes"
+          if [ -f release-notes.md ] && grep -q '^- ' release-notes.md; then
+            cat release-notes.md
+            NOTES_ARGS="--notes-file release-notes.md"
+          fi
+          gh release create "$TAG" \
+            --title "Release $TAG" \
+            $NOTES_ARGS \
+            release-assets/ktuctl \
+            release-assets/tuctl_client \
+            release-assets/tuctl_server \
+            release-assets/tutuicmptunnel.ko \
+            release-assets/tutuicmptunnel-win32-x64.zip
