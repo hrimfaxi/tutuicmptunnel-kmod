@@ -25,6 +25,19 @@ add_test(NAME install_server_iface
 add_test(NAME client_script_too_large
   COMMAND bash ${CMAKE_SOURCE_DIR}/tests/test_client_script_limit.sh $<TARGET_FILE:tuctl_client>)
 
+if(NOT WIN32)
+  add_executable(test_pwhash_memlimit test_pwhash_memlimit.c ${CMAKE_SOURCE_DIR}/tuserver/common.c)
+  target_include_directories(test_pwhash_memlimit PRIVATE ${CMAKE_SOURCE_DIR}/tuserver ${CMAKE_SOURCE_DIR}/common ${CMAKE_SOURCE_DIR}/tucrypto)
+  target_link_libraries(test_pwhash_memlimit PRIVATE common pthread)
+  if(USE_TUCRYPTO)
+    target_link_libraries(test_pwhash_memlimit PRIVATE tucrypto)
+  endif()
+  if(USE_SODIUM)
+    target_link_libraries(test_pwhash_memlimit PRIVATE sodium_dep)
+  endif()
+  add_test(NAME pwhash_memlimit COMMAND test_pwhash_memlimit)
+endif()
+
 add_test(NAME server_rl_options
   COMMAND bash ${CMAKE_SOURCE_DIR}/tests/test_server_rl_options.sh $<TARGET_FILE:tuctl_server>)
 

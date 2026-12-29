@@ -134,7 +134,10 @@ static int parse_dsl_args(int argc, char **argv, args_t *out) {
 err_cleanup:
   if (err) {
     free(content);
-    free(psk_dup);
+    if (psk_dup) {
+      tucrypto_memzero(psk_dup, strlen(psk_dup));
+      free(psk_dup);
+    }
     free(server_dup);
   }
   return err;
@@ -142,7 +145,10 @@ err_cleanup:
 
 static void free_args(args_t *a) {
   free(a->script);
-  free(a->psk);
+  if (a->psk) {
+    tucrypto_memzero(a->psk, strlen(a->psk));
+    free(a->psk);
+  }
   free(a->server);
 }
 
