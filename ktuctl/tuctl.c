@@ -116,8 +116,11 @@ static void deinit_tutuicmptunnel(void) {
   g_family_id = 0;
 }
 
+static int get_kmod_version(struct tutu_version *ver);
+
 static int init_tutuicmptunnel(void) {
-  int err;
+  int                 err;
+  struct tutu_version kver;
 
   deinit_tutuicmptunnel();
   g_nl = try2_p(mnl_socket_open(NETLINK_GENERIC));
@@ -125,6 +128,27 @@ static int init_tutuicmptunnel(void) {
   try2_e(get_family_id_internal(g_nl, TUTU_GENL_FAMILY_NAME, &g_family_id));
   if (!g_family_id) {
     err = -EINVAL;
+    goto err_cleanup;
+  }
+
+  err = get_kmod_version(&kver);
+  if (err < 0) {
+    log_error("API mismatch: cannot query tutuicmptunnel kernel module version (%s); "
+              "the loaded kernel module is likely older than ktuctl (%s). "
+              "Please reload a matching kernel module.",
+              strerror(-err), VERSION_STR);
+    errno = -err;
+    goto err_cleanup;
+  }
+  kver.version[TUTU_VERSION_STR_MAX - 1] = '\0';
+  if (!ktuctl_version_matches(VERSION_STR, kver.version)) {
+    log_error("API mismatch: the tutuicmptunnel kernel module has version %s, "
+              "but this ktuctl has version %s. "
+              "Please reload the matching kernel module "
+              "(e.g. sudo modprobe -r tutuicmptunnel && sudo modprobe tutuicmptunnel).",
+              kver.version, VERSION_STR);
+    err   = -EINVAL;
+    errno = -err;
     goto err_cleanup;
   }
 
@@ -274,6 +298,10 @@ static int send_and_recv_data(int cmd, int attr_type, const void *in_data, size_
 
 err_cleanup:
   return err;
+}
+
+static int get_kmod_version(struct tutu_version *ver) {
+  return send_and_recv_data(TUTU_CMD_GET_VERSION, TUTU_ATTR_VERSION, NULL, 0, ver, sizeof(*ver));
 }
 
 static int get_config_map(struct tutu_config *cfg) {

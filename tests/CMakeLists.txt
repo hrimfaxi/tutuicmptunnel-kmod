@@ -73,6 +73,10 @@ if(TARGET ktuctl)
   add_dependencies(test_uid_map ktuctl)
   add_test(NAME uid_map COMMAND test_uid_map)
 
+  add_executable(test_version_match test_version_match.c)
+  target_include_directories(test_version_match PRIVATE ${CMAKE_SOURCE_DIR}/ktuctl ${CMAKE_SOURCE_DIR}/kmod ${CMAKE_SOURCE_DIR}/common)
+  add_test(NAME version_match COMMAND test_version_match)
+
   add_executable(test_dump_timestamp test_dump_timestamp.c)
   target_include_directories(test_dump_timestamp PRIVATE ${CMAKE_SOURCE_DIR}/ktuctl)
   target_link_options(test_dump_timestamp PRIVATE -Wl,--wrap=localtime_r)

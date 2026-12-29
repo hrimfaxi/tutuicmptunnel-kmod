@@ -82,6 +82,7 @@ static const struct nla_policy tutu_genl_policy[TUTU_ATTR_MAX + 1] = {
   [TUTU_ATTR_SESSION]     = {.type = NLA_BINARY, .len = sizeof(struct tutu_session)},
   [TUTU_ATTR_USER_INFO]   = {.type = NLA_BINARY, .len = sizeof(struct tutu_user_info)},
   [TUTU_ATTR_IFNAME_NAME] = {.type = NLA_NUL_STRING, .len = IFNAMSIZ - 1},
+  [TUTU_ATTR_VERSION]     = {.type = NLA_BINARY, .len = sizeof(struct tutu_version)},
 };
 
 static struct genl_family tutu_genl_family;
@@ -591,6 +592,40 @@ static int tutu_genl_ifname_done(struct netlink_callback *cb) {
   return 0;
 }
 
+static int tutu_genl_get_version(struct sk_buff *skb, struct genl_info *info) {
+  struct sk_buff      *msg;
+  void                *hdr;
+  struct tutu_version ver = {};
+  int                 err;
+
+  if (!tutu_user_allowed(skb)) {
+    NL_SET_ERR_MSG(info->extack, "permission denied for this command");
+    return -EPERM;
+  }
+
+  strscpy(ver.version, TUTU_KMOD_VERSION_STR, sizeof(ver.version));
+
+  msg = genlmsg_new(NLMSG_DEFAULT_SIZE, GFP_KERNEL);
+  if (!msg)
+    return -ENOMEM;
+
+  hdr = genlmsg_put_reply(msg, info, &tutu_genl_family, 0, TUTU_CMD_GET_VERSION);
+  if (!hdr) {
+    nlmsg_free(msg);
+    return -ENOMEM;
+  }
+
+  err = nla_put(msg, TUTU_ATTR_VERSION, sizeof(ver), &ver);
+  if (err) {
+    genlmsg_cancel(msg, hdr);
+    nlmsg_free(msg);
+    return err;
+  }
+
+  genlmsg_end(msg, hdr);
+  return genlmsg_reply(msg, info);
+}
+
 /* ========== 操作表 ========== */
 
 static const struct genl_ops tutu_genl_ops[] = {
@@ -640,6 +675,8 @@ static const struct genl_ops tutu_genl_ops[] = {
   {.cmd = TUTU_CMD_IFNAME_GET, .dumpit = tutu_genl_ifname_dump, .done = tutu_genl_ifname_done, TUTU_OPS_POLICY},
   {.cmd = TUTU_CMD_IFNAME_ADD, .doit = tutu_genl_ifname_add, TUTU_OPS_POLICY},
   {.cmd = TUTU_CMD_IFNAME_DEL, .doit = tutu_genl_ifname_del, TUTU_OPS_POLICY},
+
+  {.cmd = TUTU_CMD_GET_VERSION, .doit = tutu_genl_get_version, TUTU_OPS_POLICY},
 };
 
 /* All maps/config are global, so keep the family restricted to init_net

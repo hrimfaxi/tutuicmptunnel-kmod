@@ -5,7 +5,9 @@ pwd=$(shell pwd)
 obj-m := tutuicmptunnel.o
 tutuicmptunnel-objs := tutu.o hashtab.o genl.o
 
-EXTRA_CFLAGS := -g -Wall -Wuninitialized -Wno-unused-parameter -Wno-type-limits
+ccflags-y += -DTUTU_KMOD_VERSION_STR='"@CMAKE_PROJECT_VERSION@"'
+
+ccflags-y += -g -Wall -Wuninitialized -Wno-unused-parameter -Wno-type-limits
 
 all:
 	make -C $(KSRC) M=$(pwd) modules

@@ -36,6 +36,9 @@ enum {
   TUTU_CMD_IFNAME_ADD,
   TUTU_CMD_IFNAME_DEL,
 
+  /* Version handshake between ktuctl and kernel module (must stay last) */
+  TUTU_CMD_GET_VERSION,
+
   __TUTU_CMD_MAX,
 };
 
@@ -54,6 +57,7 @@ enum {
   TUTU_ATTR_USER_INFO, /* binary: struct tutu_user_info */
 
   TUTU_ATTR_IFNAME_NAME, /* String */
+  TUTU_ATTR_VERSION,     /* binary: struct tutu_version */
 
   __TUTU_ATTR_MAX,
 };
@@ -62,6 +66,18 @@ enum {
 
 #define TUTU_GENL_FAMILY_NAME "tutuicmptunnel"
 #define TUTU_GENL_VERSION     0x1
+
+/* Module version is injected by kmod/Makefile.in; fallback for unconfigured builds. */
+#ifndef TUTU_KMOD_VERSION_STR
+#define TUTU_KMOD_VERSION_STR "unknown"
+#endif
+
+#define TUTU_VERSION_STR_MAX 64
+
+/* Kernel module version handshake payload (fixed size for easy length checks). */
+struct tutu_version {
+  char version[TUTU_VERSION_STR_MAX];
+};
 
 enum {
   TUTU_ANY     = 0, /* create new element or update existing */

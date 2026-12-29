@@ -1793,5 +1793,6 @@ module_exit(tutuicmptunnel_module_exit);
 MODULE_LICENSE("GPL");
 MODULE_AUTHOR("outmatch@gmail.com");
 MODULE_DESCRIPTION("tutuicmptunnel: UDP to ICMP tunnel based on nftable hooks");
+MODULE_VERSION(TUTU_KMOD_VERSION_STR);
 
 // vim: set sw=2 ts=2 expandtab:

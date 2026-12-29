@@ -3,6 +3,7 @@
 #include <linux/types.h>
 #include <netinet/in.h>
 #include <stdbool.h>
+#include <string.h>
 #include <stdio.h>
 #include <time.h>
 #include <unistd.h>
@@ -45,6 +46,13 @@ static inline enum ktuctl_delete_status ktuctl_classify_delete(bool found_egress
 
 static inline bool ktuctl_server_add_clears_xor(bool xor_specified, bool had_old, uint8_t old_xor_key_len) {
   return !xor_specified && had_old && old_xor_key_len > 0;
+}
+
+/* Exact version match between userspace and kernel module, like NVIDIA's API check. */
+static inline bool ktuctl_version_matches(const char *expected, const char *kmod_version) {
+  if (!expected || !kmod_version)
+    return false;
+  return strcmp(expected, kmod_version) == 0;
 }
 
 /* Format `now` for the dump header. Never dereferences a failed localtime_r(). */
