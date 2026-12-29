@@ -125,12 +125,12 @@ static int init_tutuicmptunnel(void) {
   deinit_tutuicmptunnel();
   g_nl = try2_p(mnl_socket_open(NETLINK_GENERIC), "open netlink socket: %s", strret);
   try2_e(mnl_socket_bind(g_nl, 0, MNL_SOCKET_AUTOPID), "bind netlink socket: %s", strret);
-  try2(get_family_id_internal(g_nl, TUTU_GENL_FAMILY_NAME, &g_family_id), "query tutuicmptunnel netlink family: %s", strret);
-  if (!g_family_id) {
-    err = -ENOENT;
+  err = get_family_id_internal(g_nl, TUTU_GENL_FAMILY_NAME, &g_family_id);
+  if (err == -ENOENT) {
     log_error("tutuicmptunnel kernel module is not loaded (netlink family '%s' not found)", TUTU_GENL_FAMILY_NAME);
     goto err_cleanup;
   }
+  try2(err, "query tutuicmptunnel netlink family: %s", strret);
 
   err = get_kmod_version(&kver);
   if (err < 0) {
