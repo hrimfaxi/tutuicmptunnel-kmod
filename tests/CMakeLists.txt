@@ -59,6 +59,8 @@ if(TARGET ktuctl)
     COMMAND bash ${CMAKE_SOURCE_DIR}/tests/test_script_parser.sh $<TARGET_FILE:ktuctl>)
   add_test(NAME ktuctl_ui
     COMMAND bash ${CMAKE_SOURCE_DIR}/tests/test_ktuctl_ui.sh $<TARGET_FILE:ktuctl>)
+  add_test(NAME client_del_args
+    COMMAND bash ${CMAKE_SOURCE_DIR}/tests/test_client_del_args.sh $<TARGET_FILE:ktuctl>)
 
   set(uid_map_lexer_c  ${CMAKE_BINARY_DIR}/ktuctl/uid_map_lexer.c)
   set(uid_map_parser_c ${CMAKE_BINARY_DIR}/ktuctl/uid_map_parser.c)

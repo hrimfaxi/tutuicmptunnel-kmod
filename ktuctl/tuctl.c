@@ -123,11 +123,12 @@ static int init_tutuicmptunnel(void) {
   struct tutu_version kver;
 
   deinit_tutuicmptunnel();
-  g_nl = try2_p(mnl_socket_open(NETLINK_GENERIC));
-  try2_e(mnl_socket_bind(g_nl, 0, MNL_SOCKET_AUTOPID));
-  try2_e(get_family_id_internal(g_nl, TUTU_GENL_FAMILY_NAME, &g_family_id));
+  g_nl = try2_p(mnl_socket_open(NETLINK_GENERIC), "open netlink socket: %s", strret);
+  try2_e(mnl_socket_bind(g_nl, 0, MNL_SOCKET_AUTOPID), "bind netlink socket: %s", strret);
+  try2(get_family_id_internal(g_nl, TUTU_GENL_FAMILY_NAME, &g_family_id), "query tutuicmptunnel netlink family: %s", strret);
   if (!g_family_id) {
-    err = -EINVAL;
+    err = -ENOENT;
+    log_error("tutuicmptunnel kernel module is not loaded (netlink family '%s' not found)", TUTU_GENL_FAMILY_NAME);
     goto err_cleanup;
   }
 
@@ -137,7 +138,6 @@ static int init_tutuicmptunnel(void) {
               "the loaded kernel module is likely older than ktuctl (%s). "
               "Please reload a matching kernel module.",
               strerror(-err), VERSION_STR);
-    errno = -err;
     goto err_cleanup;
   }
   kver.version[TUTU_VERSION_STR_MAX - 1] = '\0';
@@ -147,8 +147,7 @@ static int init_tutuicmptunnel(void) {
               "Please reload the matching kernel module "
               "(e.g. sudo modprobe -r tutuicmptunnel && sudo modprobe tutuicmptunnel).",
               kver.version, VERSION_STR);
-    err   = -EINVAL;
-    errno = -err;
+    err = -EINVAL;
     goto err_cleanup;
   }
 
@@ -653,7 +652,7 @@ static int handle_iface_op_nl(int argc, char **argv, bool is_add, const char *ac
   int  err              = 0;
   bool action_performed = false;
 
-  try2(init_tutuicmptunnel(), _("open tutuicmptunnel device: %s"), strerrno);
+  try2(init_tutuicmptunnel());
 
   /* 1. 解析参数并执行 Add/Del */
   for (int i = 1; i < argc; ++i) {
@@ -769,7 +768,7 @@ int cmd_server(int argc, char **argv) {
     .session_max_age = session_max_age,
   };
 
-  try2(init_tutuicmptunnel(), _("open tutuicmptunnel device: %s"), strerrno);
+  try2(init_tutuicmptunnel());
   try2(set_config_map(&cfg), _("set_config_map: %s"), strerrno);
 
   err = 0;
@@ -818,7 +817,7 @@ int cmd_client(int argc, char **argv) {
 
   printf("client mode\n");
 
-  try2(init_tutuicmptunnel(), _("open tutuicmptunnel device: %s"), strerrno);
+  try2(init_tutuicmptunnel());
 
   try2(set_config_map(&cfg));
 
@@ -925,7 +924,7 @@ int cmd_client_add(int argc, char **argv) {
     }
   }
 
-  try2(init_tutuicmptunnel(), _("open tutuicmptunnel device: %s"), strerrno);
+  try2(init_tutuicmptunnel());
   try2(get_server_mode(&is_server));
   if (is_server) {
     log_error("You must be in client mode to add peers.");
@@ -1135,18 +1134,18 @@ int cmd_client_del(int argc, char **argv) {
     }
   }
 
-  try2(init_tutuicmptunnel(), _("open tutuicmptunnel device: %s"), strerrno);
+  // 先校验必要参数，再连内核模块
+  if (!address || !uid_set) {
+    log_error("UID and address must be specified.");
+    goto usage;
+  }
+
+  try2(init_tutuicmptunnel());
   try2(get_server_mode(&is_server));
   if (is_server) {
     log_error("You must be in client mode to delete peers.");
     err = -EINVAL;
     goto err_cleanup;
-  }
-
-  // 检查必要参数
-  if (!address || !uid_set) {
-    log_error("UID and address must be specified.");
-    goto usage;
   }
 
   try2(resolve_ip_addr(family, address, &in6));
@@ -1293,7 +1292,7 @@ int cmd_server_add(int argc, char **argv) {
     goto usage;
   }
 
-  try2(init_tutuicmptunnel(), _("open tutuicmptunnel device: %s"), strerrno);
+  try2(init_tutuicmptunnel());
   try2(get_server_mode(&is_server));
   if (!is_server) {
     log_error("You must be in server mode to add peers.");
@@ -1417,7 +1416,7 @@ int cmd_server_del(int argc, char **argv) {
     goto usage;
   }
 
-  try2(init_tutuicmptunnel(), _("open tutuicmptunnel device: %s"), strerrno);
+  try2(init_tutuicmptunnel());
   try2(get_server_mode(&is_server));
   if (!is_server) {
     log_error("You must be in server mode to delete peers.");
@@ -1660,7 +1659,7 @@ int cmd_status(int argc, char **argv) {
   }
 
   struct tutu_config cfg = {};
-  try2(init_tutuicmptunnel(), _("open tutuicmptunnel device: %s"), strerrno);
+  try2(init_tutuicmptunnel());
   try2(get_config_map(&cfg), _("get_config_map: %s"), strerrno);
 
   printf("%s: Role: %s\n\n", STR(PROJECT_NAME), cfg.is_server ? "Server" : "Client");
@@ -1855,7 +1854,7 @@ int cmd_dump(int argc, char **argv) {
     }
   }
 
-  try2(init_tutuicmptunnel(), _("open tutuicmptunnel device: %s"), strerrno);
+  try2(init_tutuicmptunnel());
   try2(get_config_map(&cfg), _("get_config_map: %s"), strerrno);
 
   {
