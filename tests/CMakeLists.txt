@@ -26,6 +26,12 @@ add_test(NAME client_script_too_large
   COMMAND bash ${CMAKE_SOURCE_DIR}/tests/test_client_script_limit.sh $<TARGET_FILE:tuctl_client>)
 
 if(NOT WIN32)
+  add_executable(test_read_script test_read_script.c)
+  target_include_directories(test_read_script PRIVATE ${CMAKE_SOURCE_DIR}/common)
+  target_link_libraries(test_read_script PRIVATE common)
+  target_link_options(test_read_script PRIVATE -Wl,--wrap=fread)
+  add_test(NAME read_script COMMAND test_read_script)
+
   add_executable(test_pwhash_memlimit test_pwhash_memlimit.c ${CMAKE_SOURCE_DIR}/tuserver/common.c)
   target_include_directories(test_pwhash_memlimit PRIVATE ${CMAKE_SOURCE_DIR}/tuserver ${CMAKE_SOURCE_DIR}/common ${CMAKE_SOURCE_DIR}/tucrypto)
   target_link_libraries(test_pwhash_memlimit PRIVATE common pthread)
